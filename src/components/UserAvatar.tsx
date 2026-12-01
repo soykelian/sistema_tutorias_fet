@@ -21,7 +21,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   size = 'md',
   shape = 'rounded',
   className = '',
-  showRoleBadge = false
+  showRoleBadge = false,
 }) => {
   const [imageError, setImageError] = useState(false);
 
@@ -53,17 +53,17 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     md: 'w-9 h-9 text-xs',
     lg: 'w-11 h-11 text-sm font-bold',
     xl: 'w-16 h-16 text-xl font-black',
-    '2xl': 'w-24 h-24 text-3xl font-black'
+    '2xl': 'w-24 h-24 text-3xl font-black',
   }[size];
 
   const roundedClass =
     shape === 'circle'
       ? 'rounded-full'
       : size === '2xl' || size === 'xl'
-      ? 'rounded-2xl'
-      : size === 'lg'
-      ? 'rounded-xl'
-      : 'rounded-lg';
+        ? 'rounded-2xl'
+        : size === 'lg'
+          ? 'rounded-xl'
+          : 'rounded-lg';
 
   // Role theme background for initials
   const getRoleBg = () => {
@@ -103,14 +103,14 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
             size === '2xl' || size === 'xl'
               ? 'w-4 h-4'
               : size === 'lg' || size === 'md'
-              ? 'w-3 h-3'
-              : 'w-2 h-2'
+                ? 'w-3 h-3'
+                : 'w-2 h-2'
           } ${
             effectiveRole === UserRole.TEACHER
               ? 'bg-brand-600'
               : effectiveRole === UserRole.ADMIN
-              ? 'bg-amber-500'
-              : 'bg-brand-500'
+                ? 'bg-amber-500'
+                : 'bg-brand-500'
           }`}
         />
       )}

@@ -88,16 +88,18 @@ export const FET_FOOD_ENGINEERING_CURRICULUM: FetSubjectItem[] = [
 
   // 9 SEMESTRE
   { semester: 9, name: 'Práctica Profesional', code: code(9, 1), credits: 12 },
-  { semester: 9, name: 'Opción de Grado III', code: code(9, 2), credits: 3 }
+  { semester: 9, name: 'Opción de Grado III', code: code(9, 2), credits: 3 },
 ];
 
-export const INITIAL_FET_SUBJECTS_FOOD: SubjectCourse[] = FET_FOOD_ENGINEERING_CURRICULUM.map((item, index) => ({
-  id: `sub-fet-food-${index + 1}`,
-  name: item.name,
-  code: item.code,
-  credits: item.credits || 0,
-  semester: item.semester,
-  careerId: 'car-fet-food',
-  careerName: 'Ingeniería de Alimentos',
-  isActive: true
-}));
+export const INITIAL_FET_SUBJECTS_FOOD: SubjectCourse[] = FET_FOOD_ENGINEERING_CURRICULUM.map(
+  (item, index) => ({
+    id: `sub-fet-food-${index + 1}`,
+    name: item.name,
+    code: item.code,
+    credits: item.credits || 0,
+    semester: item.semester,
+    careerId: 'car-fet-food',
+    careerName: 'Ingeniería de Alimentos',
+    isActive: true,
+  })
+);

@@ -96,16 +96,17 @@ export const FET_ENVIRONMENTAL_ENGINEERING_CURRICULUM: FetSubjectItem[] = [
 
   // 10 SEMESTRE
   { semester: 10, name: 'Práctica Profesional', code: code(10, 1), credits: 12 },
-  { semester: 10, name: 'Opción de Grado III', code: code(10, 2), credits: 3 }
+  { semester: 10, name: 'Opción de Grado III', code: code(10, 2), credits: 3 },
 ];
 
-export const INITIAL_FET_SUBJECTS_ENVIRONMENTAL: SubjectCourse[] = FET_ENVIRONMENTAL_ENGINEERING_CURRICULUM.map((item, index) => ({
-  id: `sub-fet-environmental-${index + 1}`,
-  name: item.name,
-  code: item.code,
-  credits: item.credits || 0,
-  semester: item.semester,
-  careerId: 'car-fet-environmental',
-  careerName: 'Ingeniería Ambiental',
-  isActive: true
-}));
+export const INITIAL_FET_SUBJECTS_ENVIRONMENTAL: SubjectCourse[] =
+  FET_ENVIRONMENTAL_ENGINEERING_CURRICULUM.map((item, index) => ({
+    id: `sub-fet-environmental-${index + 1}`,
+    name: item.name,
+    code: item.code,
+    credits: item.credits || 0,
+    semester: item.semester,
+    careerId: 'car-fet-environmental',
+    careerName: 'Ingeniería Ambiental',
+    isActive: true,
+  }));

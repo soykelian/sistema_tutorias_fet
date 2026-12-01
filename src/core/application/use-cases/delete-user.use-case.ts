@@ -66,8 +66,8 @@ export class DeleteUserUseCase {
       targetUser.role === UserRole.STUDENT
         ? 'estudiante'
         : targetUser.role === UserRole.TEACHER
-        ? 'docente'
-        : 'usuario';
+          ? 'docente'
+          : 'usuario';
 
     db.logBinnacle(
       'Eliminación de Usuario',

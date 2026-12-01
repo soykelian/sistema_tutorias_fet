@@ -6,7 +6,9 @@ export function formatPersonName(value?: string | null): string {
     .trim()
     .replace(/\s+/g, ' ')
     .toLocaleLowerCase('es-CO')
-    .replace(/(^|[\s'-])(\p{L})/gu, (_match, separator: string, letter: string) =>
-      `${separator}${letter.toLocaleUpperCase('es-CO')}`
+    .replace(
+      /(^|[\s'-])(\p{L})/gu,
+      (_match, separator: string, letter: string) =>
+        `${separator}${letter.toLocaleUpperCase('es-CO')}`
     );
 }

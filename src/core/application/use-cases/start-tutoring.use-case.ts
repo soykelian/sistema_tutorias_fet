@@ -6,7 +6,10 @@ import { Tutoring, TutoringStatus, User, UserRole } from '../../types';
 export class StartTutoringUseCase {
   public static execute(tutoringId: string, teacher: User): Tutoring {
     if (teacher.role !== UserRole.TEACHER) {
-      throw new BusinessRuleException('Solo los docentes pueden iniciar una tutoría.', 'UNAUTHORIZED_ROLE');
+      throw new BusinessRuleException(
+        'Solo los docentes pueden iniciar una tutoría.',
+        'UNAUTHORIZED_ROLE'
+      );
     }
 
     const tutoring = db.tutorings.find((t) => t.id === tutoringId);
@@ -15,14 +18,18 @@ export class StartTutoringUseCase {
     }
 
     if (tutoring.teacherId !== teacher.id) {
-      throw new BusinessRuleException('Solo el docente titular asignado puede iniciar esta sesión.', 'FORBIDDEN');
+      throw new BusinessRuleException(
+        'Solo el docente titular asignado puede iniciar esta sesión.',
+        'FORBIDDEN'
+      );
     }
 
     // Debe transitar desde APPROVED (1) a IN_PROGRESS (0)
     TutoringStateMachineService.ensureValidTransition(tutoring.status, TutoringStatus.IN_PROGRESS);
 
     const now = new Date();
-    const formattedStartTime = now.toLocaleDateString('es-ES') + ' ' + now.toLocaleTimeString('es-ES');
+    const formattedStartTime =
+      now.toLocaleDateString('es-ES') + ' ' + now.toLocaleTimeString('es-ES');
 
     tutoring.status = TutoringStatus.IN_PROGRESS;
     tutoring.startTime = formattedStartTime;

@@ -9,7 +9,12 @@ export const FET_SST_CURRICULUM: FetSubjectItem[] = [
   { semester: 1, name: 'Herramientas TIC', code: code(1, 2), credits: 2 },
   { semester: 1, name: 'Introducción a la Administración', code: code(1, 3), credits: 2 },
   { semester: 1, name: 'Introducción a la Economía', code: code(1, 4), credits: 2 },
-  { semester: 1, name: 'Introducción a la Higiene y Seguridad Industrial', code: code(1, 5), credits: 2 },
+  {
+    semester: 1,
+    name: 'Introducción a la Higiene y Seguridad Industrial',
+    code: code(1, 5),
+    credits: 2,
+  },
   { semester: 1, name: 'Gestión de la Calidad', code: code(1, 6), credits: 2 },
   { semester: 1, name: 'Identidad FET', code: code(1, 7), credits: 2 },
   { semester: 1, name: 'Técnicas de la Comunicación', code: code(1, 8), credits: 2 },
@@ -18,7 +23,12 @@ export const FET_SST_CURRICULUM: FetSubjectItem[] = [
   // 2 SEMESTRE
   { semester: 2, name: 'Física', code: code(2, 1), credits: 2 },
   { semester: 2, name: 'Gestión Administrativa', code: code(2, 2), credits: 2 },
-  { semester: 2, name: 'Legislación en Seguridad y Salud en el Trabajo', code: code(2, 3), credits: 3 },
+  {
+    semester: 2,
+    name: 'Legislación en Seguridad y Salud en el Trabajo',
+    code: code(2, 3),
+    credits: 3,
+  },
   { semester: 2, name: 'Contabilidad General', code: code(2, 4), credits: 2 },
   { semester: 2, name: 'Higiene Industrial', code: code(2, 5), credits: 2 },
   { semester: 2, name: 'Seguridad Industrial', code: code(2, 6), credits: 2 },
@@ -41,7 +51,12 @@ export const FET_SST_CURRICULUM: FetSubjectItem[] = [
   { semester: 4, name: 'Ergonomía', code: code(4, 3), credits: 3 },
   { semester: 4, name: 'Identificación y Valoración de Riesgos', code: code(4, 4), credits: 2 },
   { semester: 4, name: 'Sistemas Integrados de Gestión', code: code(4, 5), credits: 2 },
-  { semester: 4, name: 'Control de Incendios y Manejo de Extintores', code: code(4, 6), credits: 2 },
+  {
+    semester: 4,
+    name: 'Control de Incendios y Manejo de Extintores',
+    code: code(4, 6),
+    credits: 2,
+  },
   { semester: 4, name: 'Inglés II', code: code(4, 7), credits: 2 },
 
   // 5 SEMESTRE
@@ -59,7 +74,12 @@ export const FET_SST_CURRICULUM: FetSubjectItem[] = [
   // 6 SEMESTRE
   { semester: 6, name: 'Sistemas Administrativos de Gestión', code: code(6, 1), credits: 3 },
   { semester: 6, name: 'Gestión de Riesgos', code: code(6, 2), credits: 2 },
-  { semester: 6, name: 'Diseño y Estructura de Programas en Seguridad y Salud en el Trabajo', code: code(6, 3), credits: 3 },
+  {
+    semester: 6,
+    name: 'Diseño y Estructura de Programas en Seguridad y Salud en el Trabajo',
+    code: code(6, 3),
+    credits: 3,
+  },
   { semester: 6, name: 'Medicina Preventiva y del Trabajo', code: code(6, 4), credits: 3 },
   { semester: 6, name: 'Optativa II', code: code(6, 5), credits: 2 },
   { semester: 6, name: 'Opción de Grado', code: code(6, 6), credits: 3 },
@@ -75,7 +95,12 @@ export const FET_SST_CURRICULUM: FetSubjectItem[] = [
   { semester: 7, name: 'Inglés IV', code: code(7, 8), credits: 2 },
 
   // 8 SEMESTRE
-  { semester: 8, name: 'Situación de Discapacidad en el Entorno Laboral', code: code(8, 1), credits: 2 },
+  {
+    semester: 8,
+    name: 'Situación de Discapacidad en el Entorno Laboral',
+    code: code(8, 1),
+    credits: 2,
+  },
   { semester: 8, name: 'Riesgos Psicosociales', code: code(8, 2), credits: 2 },
   { semester: 8, name: 'Gerencia del Talento Humano', code: code(8, 3), credits: 3 },
   { semester: 8, name: 'Optativa III', code: code(8, 4), credits: 2 },
@@ -85,7 +110,12 @@ export const FET_SST_CURRICULUM: FetSubjectItem[] = [
   { semester: 8, name: 'Emprendimiento III', code: code(8, 8), credits: 2 },
 
   // 9 SEMESTRE
-  { semester: 9, name: 'Gerencia de la Seguridad y Salud en el Trabajo', code: code(9, 1), credits: 3 },
+  {
+    semester: 9,
+    name: 'Gerencia de la Seguridad y Salud en el Trabajo',
+    code: code(9, 1),
+    credits: 3,
+  },
   { semester: 9, name: 'Gerencia de Mercadeo', code: code(9, 2), credits: 3 },
   { semester: 9, name: 'Optativa IV', code: code(9, 3), credits: 2 },
   { semester: 9, name: 'Riesgos Mecánicos y Eléctricos', code: code(9, 4), credits: 2 },
@@ -94,7 +124,7 @@ export const FET_SST_CURRICULUM: FetSubjectItem[] = [
 
   // 10 SEMESTRE
   { semester: 10, name: 'Práctica Profesional', code: code(10, 1), credits: 12 },
-  { semester: 10, name: 'Opción de Grado', code: code(10, 2), credits: 3 }
+  { semester: 10, name: 'Opción de Grado', code: code(10, 2), credits: 3 },
 ];
 
 export const INITIAL_FET_SUBJECTS_SST: SubjectCourse[] = FET_SST_CURRICULUM.map((item, index) => ({
@@ -105,5 +135,5 @@ export const INITIAL_FET_SUBJECTS_SST: SubjectCourse[] = FET_SST_CURRICULUM.map(
   semester: item.semester,
   careerId: 'car-fet-sst',
   careerName: 'Administración de la Seguridad y Salud en el Trabajo',
-  isActive: true
+  isActive: true,
 }));

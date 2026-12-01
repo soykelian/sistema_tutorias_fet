@@ -14,7 +14,10 @@ export class RecordAssistanceUseCase {
     teacher: User
   ): Tutoring {
     if (teacher.role !== UserRole.TEACHER) {
-      throw new BusinessRuleException('Solo el docente puede registrar la asistencia.', 'UNAUTHORIZED_ROLE');
+      throw new BusinessRuleException(
+        'Solo el docente puede registrar la asistencia.',
+        'UNAUTHORIZED_ROLE'
+      );
     }
 
     const tutoring = db.tutorings.find((t) => t.id === tutoringId);
@@ -23,7 +26,10 @@ export class RecordAssistanceUseCase {
     }
 
     if (tutoring.teacherId !== teacher.id) {
-      throw new BusinessRuleException('Solo el docente titular puede registrar asistencia.', 'FORBIDDEN');
+      throw new BusinessRuleException(
+        'Solo el docente titular puede registrar asistencia.',
+        'FORBIDDEN'
+      );
     }
 
     if (

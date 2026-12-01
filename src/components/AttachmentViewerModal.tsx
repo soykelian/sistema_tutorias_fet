@@ -10,17 +10,21 @@ interface AttachmentViewerModalProps {
 export const AttachmentViewerModal: React.FC<AttachmentViewerModalProps> = ({
   fileName,
   fileUrl,
-  onClose
+  onClose,
 }) => {
   // SVG excluido del preview: un SVG data-URL renderizado puede ejecutar JS (XSS)
   const isSvg = /\.svg$/i.test(fileName) || fileUrl.startsWith('data:image/svg');
-  const isImage = !isSvg && (/\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName) || fileUrl.startsWith('data:image/'));
+  const isImage =
+    !isSvg &&
+    (/\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName) || fileUrl.startsWith('data:image/'));
   const isPdf = /\.pdf$/i.test(fileName) || fileUrl.startsWith('data:application/pdf');
 
   return (
     <div
       id="modal-attachment-backdrop"
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in"
     >
       <div
@@ -31,15 +35,17 @@ export const AttachmentViewerModal: React.FC<AttachmentViewerModalProps> = ({
         <div className="px-5 py-3.5 bg-brand-50 border-b border-stone-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5 overflow-hidden pr-2">
             <div className="w-8 h-8 rounded-lg bg-brand-600/15 text-brand-700 flex items-center justify-center shrink-0">
-              {isImage ? <ImageIcon aria-hidden="true" className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+              {isImage ? (
+                <ImageIcon aria-hidden="true" className="w-4 h-4" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
             </div>
             <div className="truncate">
               <h3 className="text-xs font-bold text-slate-900 truncate">
                 {fileName || 'Documento Adjunto'}
               </h3>
-              <p className="text-[10px] text-stone-500">
-                Visualizador de Archivos Adjuntos FET
-              </p>
+              <p className="text-[10px] text-stone-500">Visualizador de Archivos Adjuntos FET</p>
             </div>
           </div>
 
@@ -85,10 +91,14 @@ export const AttachmentViewerModal: React.FC<AttachmentViewerModalProps> = ({
             />
           ) : (
             <div className="text-center p-8 bg-white rounded-xl border border-stone-200 shadow-xs max-w-md space-y-3">
-              <FileText aria-hidden="true" className="w-12 h-12 text-brand-700 mx-auto opacity-80" />
+              <FileText
+                aria-hidden="true"
+                className="w-12 h-12 text-brand-700 mx-auto opacity-80"
+              />
               <h4 className="text-sm font-bold text-slate-800">{fileName}</h4>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Este tipo de documento (Word/Docx/Texto) no puede renderizarse directamente dentro del navegador web, pero puedes descargarlo o abrirlo en tu computadora.
+                Este tipo de documento (Word/Docx/Texto) no puede renderizarse directamente dentro
+                del navegador web, pero puedes descargarlo o abrirlo en tu computadora.
               </p>
               <a
                 href={fileUrl}

@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { ApiClient } from '../core/presentation/api-client';
-import { Career, ScheduleSlot, SubjectCourse, TeacherAvailability, User, UserRole } from '../core/types';
+import {
+  Career,
+  ScheduleSlot,
+  SubjectCourse,
+  TeacherAvailability,
+  User,
+  UserRole,
+} from '../core/types';
 import { formatScheduleLabel } from '../core/utils/time-formatting';
 import { UserAvatar } from './UserAvatar';
 import {
@@ -16,7 +23,7 @@ import {
   Trash2,
   Pencil,
   GraduationCap,
-  X
+  X,
 } from 'lucide-react';
 
 interface AdminTeachersTabProps {
@@ -36,7 +43,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
   careers,
   schedules = [],
   availabilities = [],
-  onRefresh
+  onRefresh,
 }) => {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [registerStep, setRegisterStep] = useState<1 | 2 | 3>(1);
@@ -77,7 +84,9 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
   const [editError, setEditError] = useState<string | null>(null);
 
   // Catálogo de materias por docente
-  const [teacherCatalogMap, setTeacherCatalogMap] = useState<{ [teacherId: string]: SubjectCourse[] }>({});
+  const [teacherCatalogMap, setTeacherCatalogMap] = useState<{
+    [teacherId: string]: SubjectCourse[];
+  }>({});
   const teacherIdsKey = teacherUsers.map((t) => t.id).join('|');
 
   React.useEffect(() => {
@@ -157,7 +166,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
       account: 'DOC-12403',
       username: 'jorge_bustillo',
       email: 'jorge.bustillo@fet.edu.co',
-    }
+    },
   ];
 
   const handleFillSample = () => {
@@ -197,18 +206,20 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
       email,
       careerId: selectedCareerId,
       subjectIds: selectedSubjects,
-      scheduleSlotIds: selectedSlots
+      scheduleSlotIds: selectedSlots,
     });
 
     setIsSubmitting(false);
 
     if (res.success && res.data) {
-      setSuccessMsg(`El docente "${res.data.fullName}" (${res.data.account}) ha sido registrado con éxito.`);
+      setSuccessMsg(
+        `El docente "${res.data.fullName}" (${res.data.account}) ha sido registrado con éxito.`
+      );
       if (res.data.temporaryPassword) {
         setCreatedCredentials({
           fullName: res.data.fullName,
           username: res.data.username,
-          temporaryPassword: res.data.temporaryPassword
+          temporaryPassword: res.data.temporaryPassword,
         });
       }
       setFullName('');
@@ -264,8 +275,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
       (statusFilter === 'active' && teacher.isActive) ||
       (statusFilter === 'inactive' && !teacher.isActive);
 
-    const matchesCareer =
-      careerFilter === 'all' || teacher.careerId === careerFilter;
+    const matchesCareer = careerFilter === 'all' || teacher.careerId === careerFilter;
 
     return matchesQuery && matchesStatus && matchesCareer;
   });
@@ -274,12 +284,15 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
   const inactiveTeachersCount = teacherUsers.filter((t) => !t.isActive).length;
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-3">
+      <header className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-medium text-brand-700">Equipo académico</p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">Docentes tutores</h2>
-          <p className="mt-1 text-sm text-stone-500">Administra perfiles, materias asignadas y disponibilidad.</p>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+            Docentes tutores
+          </h2>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Administra perfiles, materias asignadas y disponibilidad.
+          </p>
         </div>
         <button
           type="button"
@@ -290,7 +303,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
             setErrorMsg(null);
             setSuccessMsg(null);
           }}
-          className="inline-flex min-h-10 items-center justify-center gap-2 self-start rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:self-auto"
+          className="inline-flex min-h-9 items-center justify-center gap-2 self-start rounded-lg bg-brand-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:self-auto"
         >
           <Plus aria-hidden="true" className="h-4 w-4" />
           <span>{showCreateForm ? 'Cerrar formulario' : 'Registrar docente'}</span>
@@ -311,13 +324,17 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
             <div>
               <p className="font-bold mb-1">Credenciales de Acceso Generadas</p>
               <p className="mb-2 text-slate-600">
-                Comparta estos datos con <strong>{createdCredentials.fullName}</strong>. El docente podrá iniciar sesión y personalizar su contraseña.
+                Comparta estos datos con <strong>{createdCredentials.fullName}</strong>. El docente
+                podrá iniciar sesión y personalizar su contraseña.
               </p>
               <div className="font-mono bg-white border border-warning-border rounded-lg px-3 py-2 inline-block shadow-2xs">
-                <span className="text-slate-500">Usuario:</span> <strong>{createdCredentials.username}</strong>
+                <span className="text-slate-500">Usuario:</span>{' '}
+                <strong>{createdCredentials.username}</strong>
                 <span className="mx-2 text-slate-300">|</span>
                 <span className="text-slate-500">Contraseña temporal:</span>{' '}
-                <span className="font-bold text-brand-700">{createdCredentials.temporaryPassword}</span>
+                <span className="font-bold text-brand-700">
+                  {createdCredentials.temporaryPassword}
+                </span>
               </div>
             </div>
             <button
@@ -336,9 +353,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
         <div className="bg-white p-5 rounded-xl border border-[#e2e6e2] animate-in fade-in duration-200 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-stone-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Registrar Nuevo Docente Tutor
-              </h3>
+              <h3 className="text-sm font-bold text-slate-900">Registrar Nuevo Docente Tutor</h3>
               <p className="text-xs text-slate-500">
                 Complete los datos personales, carrera de adscripción y asignaturas asignadas.
               </p>
@@ -354,13 +369,20 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
           </div>
 
           {errorMsg && (
-            <div role="alert" className="p-3.5 bg-danger-soft border border-danger-border rounded-xl flex items-center gap-2.5 text-xs text-danger animate-in fade-in">
+            <div
+              role="alert"
+              className="p-3.5 bg-danger-soft border border-danger-border rounded-xl flex items-center gap-2.5 text-xs text-danger animate-in fade-in"
+            >
               <AlertCircle aria-hidden="true" className="w-4 h-4 text-danger shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          <form id="form-register-teacher" onSubmit={(e) => e.preventDefault()} className="space-y-5">
+          <form
+            id="form-register-teacher"
+            onSubmit={(e) => e.preventDefault()}
+            className="space-y-5"
+          >
             <ol aria-label="Pasos para registrar un docente" className="grid grid-cols-3 gap-2">
               {[
                 { step: 1, label: 'Datos y carrera' },
@@ -372,237 +394,287 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                   aria-current={registerStep === item.step ? 'step' : undefined}
                   className={`rounded-lg border px-2 py-2 text-center text-[11px] font-semibold sm:text-xs ${registerStep === item.step ? 'border-brand-300 bg-brand-50 text-brand-800' : registerStep > item.step ? 'border-brand-100 bg-white text-brand-700' : 'border-stone-200 bg-stone-50 text-stone-500'}`}
                 >
-                  <span className="mr-1">{item.step}.</span>{item.label}
+                  <span className="mr-1">{item.step}.</span>
+                  {item.label}
                 </li>
               ))}
             </ol>
 
-            {registerStep === 1 && <section aria-labelledby="register-teacher-details" className="space-y-4">
-            <div>
-              <h4 id="register-teacher-details" className="text-sm font-semibold text-slate-900">Datos del docente</h4>
-              <p className="mt-1 text-xs text-stone-500">Ingresa sus datos de acceso y su carrera principal.</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-              <div className="sm:col-span-8">
-                <label
-                  htmlFor="input-teacher-fullname"
-                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
-                >
-                  Nombre Completo con Título *
-                </label>
-                <input
-                  id="input-teacher-fullname"
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Nombre completo con título"
-                  required
-                  minLength={5}
-                  className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
-                />
-              </div>
-
-              <div className="sm:col-span-4">
-                <label
-                  htmlFor="input-teacher-account"
-                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
-                >
-                  Código / Carnet *
-                </label>
-                <input
-                  id="input-teacher-account"
-                  type="text"
-                  value={account}
-                  onChange={(e) => setAccount(e.target.value.toUpperCase())}
-                  placeholder="Código o carnet"
-                  required
-                  className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 uppercase font-mono font-bold focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label
-                  htmlFor="input-teacher-username"
-                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
-                >
-                  Usuario de Acceso *
-                </label>
-                <input
-                  id="input-teacher-username"
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value.toLowerCase().trim())}
-                  placeholder="Usuario de acceso"
-                  required
-                  className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 lowercase font-mono focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="input-teacher-email"
-                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
-                >
-                  Correo Institucional *
-                </label>
-                <input
-                  id="input-teacher-email"
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  spellCheck={false}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Correo institucional"
-                  required
-                  className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
-                />
-              </div>
-
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="input-teacher-career"
-                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
-                >
-                  Carrera Principal *
-                </label>
-                <select
-                  id="input-teacher-career"
-                  value={selectedCareerId}
-                  onChange={(e) => {
-                    setSelectedCareerId(e.target.value);
-                    setSelectedSubjects([]);
-                  }}
-                  required
-                  className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 bg-white font-medium"
-                >
-                  <option value="" disabled>Selecciona una carrera</option>
-                  {careers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Catálogo de Carrera
-                </label>
-                <div className="flex items-center gap-2 h-[38px] px-3.5 rounded-xl border border-stone-200 bg-slate-50 text-xs text-slate-600">
-                  <BookOpen aria-hidden="true" className="w-3.5 h-3.5 text-brand-700 shrink-0" />
-                  <span>{selectedCareerId ? `${careerSubjects.length} asignaturas registradas` : 'Selecciona una carrera'}</span>
+            {registerStep === 1 && (
+              <section aria-labelledby="register-teacher-details" className="space-y-4">
+                <div>
+                  <h4
+                    id="register-teacher-details"
+                    className="text-sm font-semibold text-slate-900"
+                  >
+                    Datos del docente
+                  </h4>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Ingresa sus datos de acceso y su carrera principal.
+                  </p>
                 </div>
-              </div>
-            </div>
-            </section>}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                  <div className="sm:col-span-8">
+                    <label
+                      htmlFor="input-teacher-fullname"
+                      className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
+                    >
+                      Nombre Completo con Título *
+                    </label>
+                    <input
+                      id="input-teacher-fullname"
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Nombre completo con título"
+                      required
+                      minLength={5}
+                      className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="input-teacher-account"
+                      className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
+                    >
+                      Código / Carnet *
+                    </label>
+                    <input
+                      id="input-teacher-account"
+                      type="text"
+                      value={account}
+                      onChange={(e) => setAccount(e.target.value.toUpperCase())}
+                      placeholder="Código o carnet"
+                      required
+                      className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 uppercase font-mono font-bold focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label
+                      htmlFor="input-teacher-username"
+                      className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
+                    >
+                      Usuario de Acceso *
+                    </label>
+                    <input
+                      id="input-teacher-username"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.toLowerCase().trim())}
+                      placeholder="Usuario de acceso"
+                      required
+                      className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 lowercase font-mono focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="input-teacher-email"
+                      className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
+                    >
+                      Correo Institucional *
+                    </label>
+                    <input
+                      id="input-teacher-email"
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      spellCheck={false}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Correo institucional"
+                      required
+                      className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="input-teacher-career"
+                      className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1"
+                    >
+                      Carrera Principal *
+                    </label>
+                    <select
+                      id="input-teacher-career"
+                      value={selectedCareerId}
+                      onChange={(e) => {
+                        setSelectedCareerId(e.target.value);
+                        setSelectedSubjects([]);
+                      }}
+                      required
+                      className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 bg-white font-medium"
+                    >
+                      <option value="" disabled>
+                        Selecciona una carrera
+                      </option>
+                      {careers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Catálogo de Carrera
+                    </label>
+                    <div className="flex items-center gap-2 h-[38px] px-3.5 rounded-xl border border-stone-200 bg-slate-50 text-xs text-slate-600">
+                      <BookOpen
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 text-brand-700 shrink-0"
+                      />
+                      <span>
+                        {selectedCareerId
+                          ? `${careerSubjects.length} asignaturas registradas`
+                          : 'Selecciona una carrera'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
 
             {/* Selection of Subjects */}
-            {registerStep === 2 && <section aria-labelledby="register-teacher-subjects" className="space-y-4">
-            <div>
-              <h4 id="register-teacher-subjects" className="text-sm font-semibold text-slate-900">Asigna las asignaturas</h4>
-              <p className="mt-1 text-xs text-stone-500">Selecciona al menos una materia del catálogo de la carrera elegida.</p>
-            </div>
-            <div className="space-y-1.5 pt-1">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
-                <span>Asignaturas Asignadas * ({selectedSubjects.length} seleccionadas)</span>
-                <span className="text-[11px] text-slate-400 font-normal">Mínimo 1 requerida</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 bg-slate-50 rounded-xl border border-stone-200">
-                {careerSubjects.length === 0 ? (
-                  <div className="col-span-1 sm:col-span-2 p-4 text-center text-xs text-slate-400">
-                    No hay asignaturas registradas para esta carrera todavía.
+            {registerStep === 2 && (
+              <section aria-labelledby="register-teacher-subjects" className="space-y-4">
+                <div>
+                  <h4
+                    id="register-teacher-subjects"
+                    className="text-sm font-semibold text-slate-900"
+                  >
+                    Asigna las asignaturas
+                  </h4>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Selecciona al menos una materia del catálogo de la carrera elegida.
+                  </p>
+                </div>
+                <div className="space-y-1.5 pt-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
+                    <span>Asignaturas Asignadas * ({selectedSubjects.length} seleccionadas)</span>
+                    <span className="text-[11px] text-slate-400 font-normal">
+                      Mínimo 1 requerida
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 bg-slate-50 rounded-xl border border-stone-200">
+                    {careerSubjects.length === 0 ? (
+                      <div className="col-span-1 sm:col-span-2 p-4 text-center text-xs text-slate-400">
+                        No hay asignaturas registradas para esta carrera todavía.
+                      </div>
+                    ) : (
+                      careerSubjects.map((sub) => {
+                        const isChecked = selectedSubjects.includes(sub.id);
+                        return (
+                          <label
+                            key={sub.id}
+                            className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer transition-colors border ${
+                              isChecked
+                                ? 'bg-brand-50 border-brand-200 text-brand-800 font-bold'
+                                : 'bg-white border-stone-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedSubjects([...selectedSubjects, sub.id]);
+                                } else {
+                                  setSelectedSubjects(
+                                    selectedSubjects.filter((id) => id !== sub.id)
+                                  );
+                                }
+                              }}
+                              className="rounded border-stone-300 text-brand-700 focus:ring-brand-600"
+                            />
+                            <span className="font-mono text-[10px] text-slate-800 bg-stone-100 px-1.5 py-0.5 rounded font-bold">
+                              {sub.code || 'S/C'}
+                            </span>
+                            <span className="truncate">{sub.name}</span>
+                          </label>
+                        );
+                      })
+                    )}
                   </div>
-                ) : (
-                  careerSubjects.map((sub) => {
-                    const isChecked = selectedSubjects.includes(sub.id);
-                    return (
-                      <label
-                        key={sub.id}
-                        className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer transition-colors border ${
-                          isChecked
-                            ? 'bg-brand-50 border-brand-200 text-brand-800 font-bold'
-                            : 'bg-white border-stone-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedSubjects([...selectedSubjects, sub.id]);
-                            } else {
-                              setSelectedSubjects(selectedSubjects.filter((id) => id !== sub.id));
-                            }
-                          }}
-                          className="rounded border-stone-300 text-brand-700 focus:ring-brand-600"
-                        />
-                        <span className="font-mono text-[10px] text-slate-800 bg-stone-100 px-1.5 py-0.5 rounded font-bold">
-                          {sub.code || 'S/C'}
-                        </span>
-                        <span className="truncate">{sub.name}</span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-            </section>}
+                </div>
+              </section>
+            )}
 
             {/* Selection of Schedule Slots */}
-            {registerStep === 3 && <section aria-labelledby="register-teacher-schedules" className="space-y-4">
-            <div>
-              <h4 id="register-teacher-schedules" className="text-sm font-semibold text-slate-900">Define sus horarios semanales</h4>
-              <p className="mt-1 text-xs text-stone-500">Este paso es opcional; el docente también puede configurarlos después desde su cuenta.</p>
-            </div>
-            <div className="space-y-1.5 pt-1">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
-                <span>Franjas horarias ({selectedSlots.length} seleccionadas)</span>
-                <span className="text-[11px] text-slate-400 font-normal">Opcional</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto p-2 bg-slate-50 rounded-xl border border-stone-200">
-                {schedules.map((slot) => {
-                  const isChecked = selectedSlots.includes(slot.id);
-                  return (
-                    <label
-                      key={slot.id}
-                      className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer transition-colors border ${
-                        isChecked
-                          ? 'bg-brand-50 border-brand-200 text-brand-800 font-bold'
-                          : 'bg-white border-stone-200 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedSlots([...selectedSlots, slot.id]);
-                          } else {
-                            setSelectedSlots(selectedSlots.filter((id) => id !== slot.id));
-                          }
-                        }}
-                        className="rounded border-stone-300 text-brand-700 focus:ring-brand-600"
-                      />
-                      <Clock aria-hidden="true" className="w-3.5 h-3.5 text-brand-700 shrink-0" />
-                      <span className="truncate text-[11px]">{formatScheduleLabel(slot.label)}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-            </section>}
+            {registerStep === 3 && (
+              <section aria-labelledby="register-teacher-schedules" className="space-y-4">
+                <div>
+                  <h4
+                    id="register-teacher-schedules"
+                    className="text-sm font-semibold text-slate-900"
+                  >
+                    Define sus horarios semanales
+                  </h4>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Este paso es opcional; el docente también puede configurarlos después desde su
+                    cuenta.
+                  </p>
+                </div>
+                <div className="space-y-1.5 pt-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
+                    <span>Franjas horarias ({selectedSlots.length} seleccionadas)</span>
+                    <span className="text-[11px] text-slate-400 font-normal">Opcional</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto p-2 bg-slate-50 rounded-xl border border-stone-200">
+                    {schedules.map((slot) => {
+                      const isChecked = selectedSlots.includes(slot.id);
+                      return (
+                        <label
+                          key={slot.id}
+                          className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer transition-colors border ${
+                            isChecked
+                              ? 'bg-brand-50 border-brand-200 text-brand-800 font-bold'
+                              : 'bg-white border-stone-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedSlots([...selectedSlots, slot.id]);
+                              } else {
+                                setSelectedSlots(selectedSlots.filter((id) => id !== slot.id));
+                              }
+                            }}
+                            className="rounded border-stone-300 text-brand-700 focus:ring-brand-600"
+                          />
+                          <Clock
+                            aria-hidden="true"
+                            className="w-3.5 h-3.5 text-brand-700 shrink-0"
+                          />
+                          <span className="truncate text-[11px]">
+                            {formatScheduleLabel(slot.label)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            )}
 
             <div className="flex flex-col-reverse gap-2 border-t border-stone-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => registerStep === 1 ? setShowCreateForm(false) : setRegisterStep((step) => (step - 1) as 1 | 2 | 3)}
+                  onClick={() =>
+                    registerStep === 1
+                      ? setShowCreateForm(false)
+                      : setRegisterStep((step) => (step - 1) as 1 | 2 | 3)
+                  }
                   className="min-h-10 rounded-xl bg-stone-100 px-4 text-xs font-semibold text-slate-700 transition-colors hover:bg-stone-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
                 >
                   {registerStep === 1 ? 'Cancelar' : 'Atrás'}
@@ -614,9 +686,24 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                   onClick={() => {
                     setErrorMsg(null);
                     if (registerStep === 1) {
-                      const fieldIds = ['input-teacher-fullname', 'input-teacher-account', 'input-teacher-username', 'input-teacher-email', 'input-teacher-career'];
-                      const firstInvalid = fieldIds.map((id) => document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null).find((field) => field && !field.checkValidity());
-                      if (firstInvalid) { firstInvalid.reportValidity(); return; }
+                      const fieldIds = [
+                        'input-teacher-fullname',
+                        'input-teacher-account',
+                        'input-teacher-username',
+                        'input-teacher-email',
+                        'input-teacher-career',
+                      ];
+                      const firstInvalid = fieldIds
+                        .map(
+                          (id) =>
+                            document.getElementById(id) as
+                              HTMLInputElement | HTMLSelectElement | null
+                        )
+                        .find((field) => field && !field.checkValidity());
+                      if (firstInvalid) {
+                        firstInvalid.reportValidity();
+                        return;
+                      }
                     }
                     if (registerStep === 2 && selectedSubjects.length === 0) {
                       setErrorMsg('Selecciona al menos una asignatura para continuar.');
@@ -636,7 +723,17 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                   disabled={isSubmitting}
                   className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-brand-700 px-5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:opacity-50"
                 >
-                  {isSubmitting ? <><span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" /><span>Registrando…</span></> : <span>Registrar docente</span>}
+                  {isSubmitting ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"
+                      />
+                      <span>Registrando…</span>
+                    </>
+                  ) : (
+                    <span>Registrar docente</span>
+                  )}
                 </button>
               )}
             </div>
@@ -646,14 +743,29 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
 
       {/* Resumen del equipo */}
       <dl className="grid grid-cols-3 divide-x divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white">
-        <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Docentes</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{teacherUsers.length}</dd></div>
-        <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Activos</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-brand-700">{activeTeachersCount}</dd></div>
-        <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Inactivos</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-stone-500">{inactiveTeachersCount}</dd></div>
+        <div className="p-3">
+          <dt className="text-xs text-stone-500">Docentes</dt>
+          <dd className="mt-0.5 text-lg font-semibold tabular-nums text-slate-900">
+            {teacherUsers.length}
+          </dd>
+        </div>
+        <div className="p-3">
+          <dt className="text-xs text-stone-500">Activos</dt>
+          <dd className="mt-0.5 text-lg font-semibold tabular-nums text-brand-700">
+            {activeTeachersCount}
+          </dd>
+        </div>
+        <div className="p-3">
+          <dt className="text-xs text-stone-500">Inactivos</dt>
+          <dd className="mt-0.5 text-lg font-semibold tabular-nums text-stone-500">
+            {inactiveTeachersCount}
+          </dd>
+        </div>
       </dl>
 
       {/* Search & Filter Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-stone-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:w-72">
+      <div className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-[18rem]">
           <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
             <Search aria-hidden="true" className="w-4 h-4" />
           </div>
@@ -668,12 +780,12 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
           <select
             value={careerFilter}
             onChange={(e) => setCareerFilter(e.target.value)}
             aria-label="Filtrar por carrera"
-            className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            className="h-9 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
           >
             <option value="all">Todas las carreras</option>
             {careers.map((c) => (
@@ -683,7 +795,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
             ))}
           </select>
 
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1 text-xs font-medium">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1 text-[11px] font-medium">
             <button
               onClick={() => setStatusFilter('all')}
               className={`inline-flex min-h-10 items-center rounded-lg px-3 transition-colors cursor-pointer ${
@@ -719,33 +831,51 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
       </div>
 
       {/* Directorio de docentes */}
-      <section aria-labelledby="teacher-directory-title" className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-        <div className="flex flex-col gap-1 border-b border-stone-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <section
+        aria-labelledby="teacher-directory-title"
+        className="overflow-hidden rounded-xl border border-stone-200 bg-white"
+      >
+        <div className="flex flex-col gap-1 border-b border-stone-100 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
           <div>
-            <h3 id="teacher-directory-title" className="text-sm font-semibold text-slate-900">Directorio docente</h3>
-            <p className="mt-0.5 text-xs text-stone-500">Datos de contacto, materias y disponibilidad.</p>
+            <h3 id="teacher-directory-title" className="text-sm font-semibold text-slate-900">
+              Directorio docente
+            </h3>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Datos de contacto, materias y disponibilidad.
+            </p>
           </div>
-          <span className="text-xs font-medium text-stone-500">{filteredTeachers.length} de {teacherUsers.length} docentes</span>
+          <span className="text-xs font-medium text-stone-500">
+            {filteredTeachers.length} de {teacherUsers.length} docentes
+          </span>
         </div>
 
         {filteredTeachers.length === 0 ? (
           <div className="px-4 py-14 text-center">
             <GraduationCap aria-hidden="true" className="mx-auto mb-3 h-8 w-8 text-stone-300" />
             <p className="text-sm font-semibold text-slate-800">No se encontraron docentes</p>
-            <p className="mt-1 text-sm text-stone-500">Prueba con otra búsqueda o cambia los filtros.</p>
+            <p className="mt-1 text-sm text-stone-500">
+              Prueba con otra búsqueda o cambia los filtros.
+            </p>
           </div>
         ) : (
           <div className="divide-y divide-stone-100">
             {filteredTeachers.map((teacher) => {
-              const teacherAvails = availabilities.filter((availability) => availability.teacherId === teacher.id);
+              const teacherAvails = availabilities.filter(
+                (availability) => availability.teacherId === teacher.id
+              );
               const catalogSubjects = teacherCatalogMap[teacher.id] || [];
-              const distinctSubjectNames = Array.from(new Set([
-                ...catalogSubjects.map((subject) => subject.name),
-                ...teacherAvails.map((availability) => availability.subjectCourseName)
-              ]));
+              const distinctSubjectNames = Array.from(
+                new Set([
+                  ...catalogSubjects.map((subject) => subject.name),
+                  ...teacherAvails.map((availability) => availability.subjectCourseName),
+                ])
+              );
 
               return (
-                <article key={teacher.id} className="p-4 transition-colors hover:bg-stone-50/50 sm:p-5">
+                <article
+                  key={teacher.id}
+                  className="p-3.5 transition-colors hover:bg-stone-50/50 sm:p-4"
+                >
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(200px,1.1fr)_minmax(180px,0.9fr)_minmax(180px,1fr)_auto] md:items-center">
                     <div className="flex min-w-0 items-start gap-3">
                       <UserAvatar
@@ -756,35 +886,64 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                         className="border border-stone-200 bg-white"
                       />
                       <div className="min-w-0">
-                        <h4 className="break-words text-sm font-semibold text-slate-900">{teacher.fullName}</h4>
+                        <h4 className="break-words text-sm font-semibold text-slate-900">
+                          {teacher.fullName}
+                        </h4>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-mono text-[11px] text-stone-600">{teacher.account || 'Sin código'}</span>
-                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${teacher.isActive ? 'bg-brand-50 text-brand-700' : 'bg-stone-100 text-stone-600'}`}>
-                            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${teacher.isActive ? 'bg-brand-600' : 'bg-stone-400'}`} />
+                          <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-mono text-[11px] text-stone-600">
+                            {teacher.account || 'Sin código'}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${teacher.isActive ? 'bg-brand-50 text-brand-700' : 'bg-stone-100 text-stone-600'}`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 rounded-full ${teacher.isActive ? 'bg-brand-600' : 'bg-stone-400'}`}
+                            />
                             {teacher.isActive ? 'Activo' : 'Inactivo'}
                           </span>
                         </div>
-                        {teacher.careerName && <p className="mt-1.5 flex items-center gap-1.5 truncate text-xs text-stone-500"><GraduationCap aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{teacher.careerName}</p>}
+                        {teacher.careerName && (
+                          <p className="mt-1.5 flex items-center gap-1.5 truncate text-xs text-stone-500">
+                            <GraduationCap aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                            {teacher.careerName}
+                          </p>
+                        )}
                       </div>
                     </div>
 
                     <div className="min-w-0 border-t border-stone-100 pt-3 text-xs md:border-t-0 md:pt-0">
                       <p className="text-[11px] text-stone-500">Correo institucional</p>
                       <p className="mt-1 break-all font-medium text-slate-700">{teacher.email}</p>
-                      {teacher.username && <p className="mt-1 truncate font-mono text-[11px] text-stone-400">Usuario: {teacher.username}</p>}
+                      {teacher.username && (
+                        <p className="mt-1 truncate font-mono text-[11px] text-stone-400">
+                          Usuario: {teacher.username}
+                        </p>
+                      )}
                     </div>
 
                     <div className="min-w-0 border-t border-stone-100 pt-3 md:border-t-0 md:pt-0">
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 text-xs font-medium text-slate-700"><BookOpen aria-hidden="true" className="h-3.5 w-3.5 text-brand-700" />Asignaturas ({distinctSubjectNames.length})</span>
-                        <span className="whitespace-nowrap text-[11px] text-stone-500"><Clock aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />{teacherAvails.length} franjas</span>
+                        <span className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                          <BookOpen aria-hidden="true" className="h-3.5 w-3.5 text-brand-700" />
+                          Asignaturas ({distinctSubjectNames.length})
+                        </span>
+                        <span className="whitespace-nowrap text-[11px] text-stone-500">
+                          <Clock aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />
+                          {teacherAvails.length} franjas
+                        </span>
                       </div>
                       {distinctSubjectNames.length === 0 ? (
                         <p className="text-xs text-stone-400">Sin asignaturas asignadas.</p>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {distinctSubjectNames.map((subjectName, index) => (
-                            <span key={`${subjectName}-${index}`} className="max-w-full truncate rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] text-stone-600">{subjectName}</span>
+                            <span
+                              key={`${subjectName}-${index}`}
+                              className="max-w-full truncate rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] text-stone-600"
+                            >
+                              {subjectName}
+                            </span>
                           ))}
                         </div>
                       )}
@@ -799,27 +958,40 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                         className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
                         title="Editar carrera y materias asignadas"
                       >
-                        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />Editar
+                        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                        Editar
                       </button>
                       <button
                         type="button"
                         id={`btn-toggle-teacher-${teacher.id}`}
                         onClick={() => handleToggleUserActive(teacher.id)}
-                        aria-label={teacher.isActive ? `Desactivar a ${teacher.fullName}` : `Activar a ${teacher.fullName}`}
+                        aria-label={
+                          teacher.isActive
+                            ? `Desactivar a ${teacher.fullName}`
+                            : `Activar a ${teacher.fullName}`
+                        }
                         className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 ${teacher.isActive ? 'border-stone-200 bg-white text-slate-700 hover:bg-stone-50' : 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100'}`}
                       >
-                        {teacher.isActive ? <ToggleRight aria-hidden="true" className="h-4 w-4" /> : <ToggleLeft aria-hidden="true" className="h-4 w-4" />}
+                        {teacher.isActive ? (
+                          <ToggleRight aria-hidden="true" className="h-4 w-4" />
+                        ) : (
+                          <ToggleLeft aria-hidden="true" className="h-4 w-4" />
+                        )}
                         {teacher.isActive ? 'Desactivar' : 'Activar'}
                       </button>
                       <button
                         type="button"
                         id={`btn-delete-teacher-${teacher.id}`}
-                        onClick={() => { setDeletingTeacher(teacher); setDeleteError(null); }}
+                        onClick={() => {
+                          setDeletingTeacher(teacher);
+                          setDeleteError(null);
+                        }}
                         aria-label={`Eliminar a ${teacher.fullName}`}
                         className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-medium text-stone-600 transition-colors hover:border-danger-border hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
                         title="Eliminar docente definitivamente"
                       >
-                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Eliminar
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        Eliminar
                       </button>
                     </div>
                   </div>
@@ -833,7 +1005,9 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
       {deletingTeacher && (
         <div
           id="modal-delete-teacher-backdrop"
-          onClick={(event) => { if (event.target === event.currentTarget) setDeletingTeacher(null); }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setDeletingTeacher(null);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
         >
           <div
@@ -857,28 +1031,39 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
 
             <div className="p-5 space-y-3">
               <p className="text-xs text-slate-600 leading-relaxed">
-                ¿Está seguro de que desea eliminar permanentemente al siguiente docente tutor del sistema institucional?
+                ¿Está seguro de que desea eliminar permanentemente al siguiente docente tutor del
+                sistema institucional?
               </p>
 
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs font-sans">
                 <div className="font-bold text-slate-900 text-sm">{deletingTeacher.fullName}</div>
                 <div className="flex items-center gap-3 text-slate-500 text-[11px]">
-                  <span>Código: <strong className="font-mono text-slate-800">{deletingTeacher.account}</strong></span>
+                  <span>
+                    Código:{' '}
+                    <strong className="font-mono text-slate-800">{deletingTeacher.account}</strong>
+                  </span>
                   <span>•</span>
-                  <span>Usuario: <strong>@{deletingTeacher.username}</strong></span>
+                  <span>
+                    Usuario: <strong>@{deletingTeacher.username}</strong>
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-500">{deletingTeacher.email}</div>
               </div>
 
               {deleteError && (
-                <div id="alert-delete-teacher-error" role="alert" className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger">
+                <div
+                  id="alert-delete-teacher-error"
+                  role="alert"
+                  className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger"
+                >
                   <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{deleteError}</span>
                 </div>
               )}
 
               <p className="text-[11px] text-amber-800 bg-warning-soft p-2.5 rounded-lg border border-warning-border">
-                Esta acción removerá permanentemente la cuenta del docente y todas sus disponibilidades horarias configuradas.
+                Esta acción removerá permanentemente la cuenta del docente y todas sus
+                disponibilidades horarias configuradas.
               </p>
             </div>
 
@@ -919,12 +1104,14 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
       {editingTeacher && (
         <div
           id="modal-edit-teacher-backdrop"
-          onClick={(event) => { if (event.target === event.currentTarget) setEditingTeacher(null); }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setEditingTeacher(null);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
         >
           <div
             id="modal-edit-teacher-card"
-            className="bg-white rounded-2xl shadow-2xl border border-stone-200 w-full max-w-2xl overflow-hidden"
+            className="w-[92vw] max-w-[36rem] max-h-[84vh] overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-stone-100 bg-brand-50/60">
               <div className="flex items-center gap-2 text-brand-700 font-bold text-sm">
@@ -941,15 +1128,22 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="p-5 space-y-4">
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs">
+            <form onSubmit={handleSaveEdit} className="space-y-3">
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs">
                 <div className="font-bold text-slate-900 text-sm">{editingTeacher.fullName}</div>
                 <div className="flex items-center gap-3 text-slate-500 text-[11px]">
-                  <span>Código: <strong className="font-mono text-slate-800">{editingTeacher.account}</strong></span>
+                  <span>
+                    Código:{' '}
+                    <strong className="font-mono text-slate-800">{editingTeacher.account}</strong>
+                  </span>
                   <span>•</span>
-                  <span>Usuario: <strong>@{editingTeacher.username}</strong></span>
+                  <span>
+                    Usuario: <strong>@{editingTeacher.username}</strong>
+                  </span>
                   <span>•</span>
-                  <span>Correo: <strong>{editingTeacher.email}</strong></span>
+                  <span>
+                    Correo: <strong>{editingTeacher.email}</strong>
+                  </span>
                 </div>
               </div>
 
@@ -968,9 +1162,11 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                     setEditSubjects([]);
                   }}
                   required
-                  className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 bg-white font-medium"
+                  className="w-full text-sm rounded-lg border border-stone-200 px-3 py-2.5 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 bg-white font-medium"
                 >
-                  <option value="" disabled>Selecciona una carrera</option>
+                  <option value="" disabled>
+                    Selecciona una carrera
+                  </option>
                   {careers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -984,10 +1180,12 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                   <span>Asignaturas Asignadas * ({editSubjects.length} seleccionadas)</span>
                   <span className="text-[11px] text-slate-400 font-normal">Mínimo 1 requerida</span>
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto p-2 bg-slate-50 rounded-xl border border-stone-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto p-1.5 bg-slate-50 rounded-xl border border-stone-200">
                   {editCareerSubjects.length === 0 ? (
                     <div className="col-span-1 sm:col-span-2 p-4 text-center text-xs text-slate-400">
-                      {editCareerId ? 'No hay asignaturas registradas para esta carrera todavía.' : 'Selecciona una carrera para ver las asignaturas disponibles.'}
+                      {editCareerId
+                        ? 'No hay asignaturas registradas para esta carrera todavía.'
+                        : 'Selecciona una carrera para ver las asignaturas disponibles.'}
                     </div>
                   ) : (
                     editCareerSubjects.map((sub) => {
@@ -995,7 +1193,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                       return (
                         <label
                           key={sub.id}
-                          className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer transition-colors border ${
+                          className={`flex items-center gap-1.5 p-1.5 rounded-lg text-xs cursor-pointer transition-colors border ${
                             isChecked
                               ? 'bg-brand-50 border-brand-200 text-brand-800 font-bold'
                               : 'bg-white border-stone-200 text-slate-700 hover:bg-slate-100'
@@ -1025,7 +1223,11 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
               </div>
 
               {editError && (
-                <div id="alert-edit-teacher-error" role="alert" className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger">
+                <div
+                  id="alert-edit-teacher-error"
+                  role="alert"
+                  className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger"
+                >
                   <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{editError}</span>
                 </div>
@@ -1036,7 +1238,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                   type="button"
                   onClick={() => setEditingTeacher(null)}
                   disabled={editLoading}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 bg-white border border-stone-300 rounded-lg cursor-pointer"
+                  className="h-8 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200 bg-white border border-stone-300 rounded-lg cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -1044,7 +1246,7 @@ export const AdminTeachersTab: React.FC<AdminTeachersTabProps> = ({
                   id="btn-confirm-edit-teacher"
                   type="submit"
                   disabled={editLoading}
-                  className="flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-brand-700 hover:bg-brand-800 rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+                  className="flex h-8 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-brand-700 hover:bg-brand-800 rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {editLoading ? (
                     <>

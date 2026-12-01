@@ -10,7 +10,10 @@ import {
   ToggleRight,
   BookOpen,
   Trash2,
-  X
+  X,
+  ChevronDown,
+  LayoutGrid,
+  List,
 } from 'lucide-react';
 
 interface AdminSubjectsTabProps {
@@ -24,13 +27,16 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
   currentUser,
   subjects,
   careers,
-  onRefresh
+  onRefresh,
 }) => {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [careerFilter, setCareerFilter] = useState<string>('all');
   const [semesterFilter, setSemesterFilter] = useState<string>('all');
+  const [semesterViewModes, setSemesterViewModes] = useState<Record<string, 'grid' | 'list'>>({});
+  const [expandedCareers, setExpandedCareers] = useState<Record<string, boolean>>({});
+  const [expandedSemesters, setExpandedSemesters] = useState<Record<string, string | null>>({});
 
   // Form state
   const [name, setName] = useState('');
@@ -51,12 +57,17 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
   const filterCareerObj = careers.find((c) => c.id === careerFilter);
 
   const sampleSubjects = [
-    { name: 'Inteligencia Artificial y Aprendizaje Automático', code: 'IA-501', credits: 4, semester: 7 },
+    {
+      name: 'Inteligencia Artificial y Aprendizaje Automático',
+      code: 'IA-501',
+      credits: 4,
+      semester: 7,
+    },
     { name: 'Seguridad Informática y Criptografía', code: 'IS-610', credits: 4, semester: 8 },
     { name: 'Desarrollo Web Full-Stack y Microservicios', code: 'IS-450', credits: 4, semester: 6 },
     { name: 'Cálculo Diferencial e Integral I', code: 'MM-112', credits: 5, semester: 1 },
     { name: 'Física General y Termodinámica', code: 'FS-200', credits: 4, semester: 2 },
-    { name: 'Estructuras de Datos y Algoritmos', code: 'IS-210', credits: 4, semester: 3 }
+    { name: 'Estructuras de Datos y Algoritmos', code: 'IS-210', credits: 4, semester: 3 },
   ];
 
   const handleFillSample = () => {
@@ -85,7 +96,7 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
         credits: Number(credits),
         semester: Number(semester),
         careerId: selectedCareerId,
-        careerName: selectedCareer?.name || 'Carrera Institucional'
+        careerName: selectedCareer?.name || 'Carrera Institucional',
       },
       currentUser
     );
@@ -93,7 +104,9 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
     setIsSubmitting(false);
 
     if (res.success && res.data) {
-      setSuccessMsg(`La asignatura "${res.data.name}" (${res.data.code}) ha sido creada y habilitada correctamente.`);
+      setSuccessMsg(
+        `La asignatura "${res.data.name}" (${res.data.code}) ha sido creada y habilitada correctamente.`
+      );
       setName('');
       setCode('');
       setCredits(4);
@@ -132,9 +145,8 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
     }
   };
 
-  const careerSubjects = careerFilter === 'all'
-    ? subjects
-    : subjects.filter((sub) => sub.careerId === careerFilter);
+  const careerSubjects =
+    careerFilter === 'all' ? subjects : subjects.filter((sub) => sub.careerId === careerFilter);
 
   const filteredSubjects = careerSubjects.filter((sub) => {
     const matchesQuery =
@@ -156,14 +168,29 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
 
   const activeCount = careerSubjects.filter((s) => s.isActive).length;
   const inactiveCount = careerSubjects.filter((s) => !s.isActive).length;
+  const subjectGroups = Array.from(
+    filteredSubjects.reduce((groups, subject) => {
+      const groupId = subject.careerId || `unassigned:${subject.careerName || 'unknown'}`;
+      const group = groups.get(groupId) ?? {
+        id: groupId,
+        name: subject.careerName || 'Carrera sin asignar',
+        subjects: [] as SubjectCourse[],
+      };
+      group.subjects.push(subject);
+      groups.set(groupId, group);
+      return groups;
+    }, new Map<string, { id: string; name: string; subjects: SubjectCourse[] }>()),
+    ([, group]) => group
+  ).sort((a, b) => a.name.localeCompare(b.name, 'es'));
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-3">
+      <header className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-medium text-brand-700">Catálogo académico</p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">Asignaturas</h2>
-          <p className="mt-1 text-sm text-stone-500">Organiza las materias por carrera y semestre, y controla su disponibilidad.</p>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900">Asignaturas</h2>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Organiza las materias por carrera y semestre, y controla su disponibilidad.
+          </p>
         </div>
         <button
           type="button"
@@ -173,7 +200,7 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
             setErrorMsg(null);
             setSuccessMsg(null);
           }}
-          className="inline-flex min-h-10 items-center justify-center gap-2 self-start rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:self-auto"
+          className="inline-flex min-h-9 items-center justify-center gap-2 self-start rounded-lg bg-brand-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:self-auto"
         >
           <Plus aria-hidden="true" className="h-4 w-4" />
           <span>{showCreateForm ? 'Cerrar formulario' : 'Nueva asignatura'}</span>
@@ -193,9 +220,7 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
         <div className="bg-white p-5 rounded-xl border border-[#e2e6e2] animate-in fade-in duration-200 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-stone-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Registrar Nueva Asignatura
-              </h3>
+              <h3 className="text-sm font-bold text-slate-900">Registrar Nueva Asignatura</h3>
               <p className="text-xs text-slate-500">
                 Ingrese los detalles académicos requeridos para incorporar la materia al catálogo.
               </p>
@@ -211,7 +236,10 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
           </div>
 
           {errorMsg && (
-            <div role="alert" className="p-3.5 bg-danger-soft border border-danger-border rounded-xl flex items-center gap-2.5 text-xs text-danger animate-in fade-in">
+            <div
+              role="alert"
+              className="p-3.5 bg-danger-soft border border-danger-border rounded-xl flex items-center gap-2.5 text-xs text-danger animate-in fade-in"
+            >
               <AlertCircle aria-hidden="true" className="w-4 h-4 text-danger shrink-0" />
               <span>{errorMsg}</span>
             </div>
@@ -272,7 +300,9 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
                   required
                   className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 bg-white font-medium"
                 >
-                  <option value="" disabled>Selecciona una carrera</option>
+                  <option value="" disabled>
+                    Selecciona una carrera
+                  </option>
                   {careers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -295,7 +325,10 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
                   disabled={!selectedCareer}
                   className="w-full text-sm rounded-lg border border-stone-200 px-3.5 py-3 text-slate-900 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 bg-white font-medium"
                 >
-                  {Array.from({ length: selectedCareer?.numberOfSemesters || 10 }, (_, i) => i + 1).map((n) => (
+                  {Array.from(
+                    { length: selectedCareer?.numberOfSemesters || 10 },
+                    (_, i) => i + 1
+                  ).map((n) => (
                     <option key={n} value={n}>
                       Semestre {n}
                     </option>
@@ -352,14 +385,27 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
 
       {/* Resumen del catálogo */}
       <dl className="grid grid-cols-3 overflow-hidden rounded-xl border border-stone-200 bg-white divide-x divide-stone-200">
-        <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Asignaturas</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{careerSubjects.length}</dd></div>
-        <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Activas</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-brand-700">{activeCount}</dd></div>
-        <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Inactivas</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-stone-500">{inactiveCount}</dd></div>
+        <div className="p-3.5 sm:p-4">
+          <dt className="text-xs text-stone-500">Asignaturas</dt>
+          <dd className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
+            {careerSubjects.length}
+          </dd>
+        </div>
+        <div className="p-3.5 sm:p-4">
+          <dt className="text-xs text-stone-500">Activas</dt>
+          <dd className="mt-1 text-xl font-semibold tabular-nums text-brand-700">{activeCount}</dd>
+        </div>
+        <div className="p-3.5 sm:p-4">
+          <dt className="text-xs text-stone-500">Inactivas</dt>
+          <dd className="mt-1 text-xl font-semibold tabular-nums text-stone-500">
+            {inactiveCount}
+          </dd>
+        </div>
       </dl>
 
       {/* Search & Filter Bar */}
-      <div className="flex flex-col gap-3 rounded-lg border border-[#dadce0] bg-white p-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative w-full lg:w-72">
+      <div className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-white p-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative w-full lg:max-w-[18rem]">
           <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
             <Search aria-hidden="true" className="w-4 h-4" />
           </div>
@@ -369,11 +415,11 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar por nombre o código…"
-            className="h-10 w-full rounded-md border border-[#8792a2] bg-white pl-9 pr-3 text-sm text-[#202124] placeholder:text-[#5f6368] focus:outline-none focus:ring-2 focus:ring-[#11770e]/25"
+            className="h-9 w-full rounded-lg border border-stone-200 bg-white pl-9 pr-3 text-sm text-slate-800 placeholder:text-stone-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto">
           {/* Career Filter */}
           <select
             id="select-career-filter"
@@ -382,7 +428,7 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
               setCareerFilter(e.target.value);
               setSemesterFilter('all');
             }}
-            className="h-10 rounded-md border border-[#8792a2] bg-white px-3 text-sm font-medium text-[#3c4043] focus:outline-none focus:ring-2 focus:ring-[#11770e]/25"
+            className="h-9 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
           >
             <option value="all">Todas las carreras</option>
             {careers.map((c) => (
@@ -398,22 +444,24 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
             value={semesterFilter}
             onChange={(e) => setSemesterFilter(e.target.value)}
             disabled={careerFilter === 'all'}
-            className="h-10 rounded-md border border-[#8792a2] bg-white px-3 text-sm font-medium text-[#3c4043] focus:outline-none focus:ring-2 focus:ring-[#11770e]/25 disabled:opacity-50"
+            className="h-9 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-50"
           >
             <option value="all">Todos los semestres</option>
-            {Array.from({ length: filterCareerObj?.numberOfSemesters || 10 }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                Semestre {n}
-              </option>
-            ))}
+            {Array.from({ length: filterCareerObj?.numberOfSemesters || 10 }, (_, i) => i + 1).map(
+              (n) => (
+                <option key={n} value={n}>
+                  Semestre {n}
+                </option>
+              )
+            )}
           </select>
 
           {/* Status Buttons */}
-          <div className="flex items-center gap-1 rounded-md border border-[#dadce0] bg-[#f5f7f5] p-1 text-xs font-semibold">
+          <div className="flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1 text-[11px] font-semibold">
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
-            className={`inline-flex min-h-10 items-center rounded-lg px-3 transition-colors cursor-pointer ${
+              className={`inline-flex min-h-10 items-center rounded-lg px-3 transition-colors cursor-pointer ${
                 statusFilter === 'all'
                   ? 'bg-[#edf6ec] text-[#155b13] font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -424,7 +472,7 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter('active')}
-            className={`inline-flex min-h-10 items-center rounded-lg px-3 transition-colors cursor-pointer ${
+              className={`inline-flex min-h-10 items-center rounded-lg px-3 transition-colors cursor-pointer ${
                 statusFilter === 'active'
                   ? 'bg-[#edf6ec] text-[#155b13] font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -435,7 +483,7 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter('inactive')}
-            className={`inline-flex min-h-10 items-center rounded-lg px-3 transition-colors cursor-pointer ${
+              className={`inline-flex min-h-10 items-center rounded-lg px-3 transition-colors cursor-pointer ${
                 statusFilter === 'inactive'
                   ? 'bg-[#edf6ec] text-[#155b13] font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -448,39 +496,175 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
       </div>
 
       {/* Lista organizada de asignaturas */}
-      <section aria-labelledby="subjects-list-title" className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-        <div className="flex flex-col gap-1 border-b border-stone-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <section
+        aria-labelledby="subjects-list-title"
+        className="space-y-4"
+      >
+      <div className="flex flex-col gap-1 rounded-xl border border-stone-200 bg-white px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
           <div>
-            <h3 id="subjects-list-title" className="text-sm font-semibold text-slate-900">Catálogo de asignaturas</h3>
-            <p className="mt-0.5 text-xs text-stone-500">Carrera, semestre y disponibilidad de cada materia.</p>
+            <h3 id="subjects-list-title" className="text-sm font-semibold text-slate-900">
+              Catálogo de asignaturas
+            </h3>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Carrera, semestre y disponibilidad de cada materia.
+            </p>
           </div>
-          <span className="text-xs font-medium text-stone-500">{filteredSubjects.length} de {careerSubjects.length} asignaturas</span>
+          <span className="text-xs font-medium text-stone-500">
+            {filteredSubjects.length} de {careerSubjects.length} asignaturas
+          </span>
         </div>
 
         {filteredSubjects.length === 0 ? (
           <div className="px-4 py-14 text-center">
             <BookOpen aria-hidden="true" className="mx-auto mb-3 h-8 w-8 text-stone-300" />
             <p className="text-sm font-semibold text-slate-800">No se encontraron asignaturas</p>
-            <p className="mt-1 text-sm text-stone-500">Prueba con otros filtros o registra una nueva asignatura.</p>
+            <p className="mt-1 text-sm text-stone-500">
+              Prueba con otros filtros o registra una nueva asignatura.
+            </p>
           </div>
         ) : (
-          <div className="divide-y divide-stone-100">
-            {filteredSubjects.map((subject) => (
-              <article key={subject.id} className="p-4 transition-colors hover:bg-stone-50/50 sm:p-5">
+          <div className="space-y-3">
+            {subjectGroups.map((group) => {
+              const isExpanded = expandedCareers[group.id] ?? false;
+              const groupContentId = `subjects-career-${group.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+              const semesterGroups = Array.from(
+                group.subjects.reduce((semesters, subject) => {
+                  const semesterKey = subject.semester ? String(subject.semester) : 'undefined';
+                  const semesterGroup = semesters.get(semesterKey) ?? {
+                    semester: subject.semester ? Number(subject.semester) : null,
+                    subjects: [] as SubjectCourse[],
+                  };
+                  semesterGroup.subjects.push(subject);
+                  semesters.set(semesterKey, semesterGroup);
+                  return semesters;
+                }, new Map<string, { semester: number | null; subjects: SubjectCourse[] }>()),
+                ([, semesterGroup]) => semesterGroup
+              ).sort((a, b) => {
+                if (a.semester === null) return 1;
+                if (b.semester === null) return -1;
+                return a.semester - b.semester;
+              });
+              return (
+                <section key={group.id} className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    aria-controls={groupContentId}
+                    onClick={() => setExpandedCareers((current) => ({ ...current, [group.id]: !isExpanded }))}
+                    className="flex min-h-14 w-full items-center justify-between gap-3 bg-white px-4 py-3 text-left transition-colors hover:bg-stone-50 sm:px-5"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-stone-500 transition-transform ${isExpanded ? '' : '-rotate-90'}`} />
+                      <span className="truncate text-sm font-semibold text-slate-900">{group.name}</span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-stone-100 px-2.5 py-1 text-xs font-medium text-stone-600">
+                      {group.subjects.length} {group.subjects.length === 1 ? 'asignatura' : 'asignaturas'}
+                    </span>
+                  </button>
+                  {isExpanded && (
+                    <div id={groupContentId} className="space-y-4 border-t border-stone-100 bg-stone-50/60 p-3 sm:p-4">
+                      {semesterGroups.map((semesterGroup) => (
+                        <section key={semesterGroup.semester ?? 'undefined'} className="overflow-hidden rounded-lg border border-stone-200 bg-white">
+                          <div className="flex min-h-12 items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
+                            <button
+                              type="button"
+                              aria-expanded={expandedSemesters[group.id] === String(semesterGroup.semester ?? 'undefined')}
+                              aria-controls={`${groupContentId}-semester-${semesterGroup.semester ?? 'undefined'}`}
+                              onClick={() => {
+                                const semesterKey = String(semesterGroup.semester ?? 'undefined');
+                                setExpandedSemesters((current) => ({
+                                  ...current,
+                                  [group.id]: current[group.id] === semesterKey ? null : semesterKey,
+                                }));
+                              }}
+                              className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 text-left transition-colors hover:text-slate-900"
+                            >
+                              <span className="flex min-w-0 items-center gap-2.5">
+                                <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-stone-500 transition-transform ${expandedSemesters[group.id] === String(semesterGroup.semester ?? 'undefined') ? '' : '-rotate-90'}`} />
+                                <span className="truncate text-xs font-semibold uppercase tracking-wide text-stone-700">
+                                  {semesterGroup.semester === null ? 'Semestre sin definir' : `Semestre ${semesterGroup.semester}`}
+                                </span>
+                              </span>
+                              <span className="shrink-0 text-xs text-stone-500">
+                                {semesterGroup.subjects.length} {semesterGroup.subjects.length === 1 ? 'asignatura' : 'asignaturas'}
+                              </span>
+                            </button>
+                            {(() => {
+                              const semesterKey = String(semesterGroup.semester ?? 'undefined');
+                              const viewKey = `${group.id}:${semesterKey}`;
+                              const viewMode = semesterViewModes[viewKey] ?? 'grid';
+                              return (
+                                <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-stone-200 bg-stone-50 p-0.5">
+                                  <button
+                                    type="button"
+                                    aria-label={`Vista de cuadrícula para ${semesterGroup.semester === null ? 'semestre sin definir' : `semestre ${semesterGroup.semester}`}`}
+                                    aria-pressed={viewMode === 'grid'}
+                                    onClick={() => setSemesterViewModes((current) => ({ ...current, [viewKey]: 'grid' }))}
+                                    className={`inline-flex h-8 w-8 items-center justify-center rounded transition-colors ${viewMode === 'grid' ? 'bg-white text-brand-700 shadow-sm' : 'text-stone-500 hover:text-slate-800'}`}
+                                  >
+                                    <LayoutGrid aria-hidden="true" className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Vista de lista para ${semesterGroup.semester === null ? 'semestre sin definir' : `semestre ${semesterGroup.semester}`}`}
+                                    aria-pressed={viewMode === 'list'}
+                                    onClick={() => setSemesterViewModes((current) => ({ ...current, [viewKey]: 'list' }))}
+                                    className={`inline-flex h-8 w-8 items-center justify-center rounded transition-colors ${viewMode === 'list' ? 'bg-white text-brand-700 shadow-sm' : 'text-stone-500 hover:text-slate-800'}`}
+                                  >
+                                    <List aria-hidden="true" className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                          {expandedSemesters[group.id] === String(semesterGroup.semester ?? 'undefined') && (
+                            <div
+                              id={`${groupContentId}-semester-${semesterGroup.semester ?? 'undefined'}`}
+                              className={`grid gap-3 border-t border-stone-100 bg-stone-50/50 p-3 sm:p-4 ${(semesterViewModes[`${group.id}:${String(semesterGroup.semester ?? 'undefined')}`] ?? 'grid') === 'grid' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}
+                            >
+                      {semesterGroup.subjects.map((subject) => (
+              <article
+                key={subject.id}
+                className="rounded-xl border border-stone-200 bg-white p-4 transition-colors hover:border-stone-300"
+              >
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-1 font-mono text-[11px] font-medium text-stone-600">{subject.code || 'Sin código'}</span>
-                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${subject.isActive ? 'bg-brand-50 text-brand-700' : 'bg-stone-100 text-stone-600'}`}>
-                        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${subject.isActive ? 'bg-brand-600' : 'bg-stone-400'}`} />
+                      <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-1 font-mono text-[11px] font-medium text-stone-600">
+                        {subject.code || 'Sin código'}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${subject.isActive ? 'bg-brand-50 text-brand-700' : 'bg-stone-100 text-stone-600'}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${subject.isActive ? 'bg-brand-600' : 'bg-stone-400'}`}
+                        />
                         {subject.isActive ? 'Activa' : 'Inactiva'}
                       </span>
                     </div>
-                    <h4 className="mt-2 text-sm font-semibold text-slate-900 sm:text-base">{subject.name}</h4>
+                    <h4 className="mt-2 text-sm font-semibold text-slate-900 sm:text-base">
+                      {subject.name}
+                    </h4>
                     <dl className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
-                      <div className="min-w-0"><dt className="text-[11px] text-stone-500">Carrera</dt><dd className="mt-0.5 truncate text-xs font-medium text-slate-700">{subject.careerName}</dd></div>
-                      <div><dt className="text-[11px] text-stone-500">Semestre</dt><dd className="mt-0.5 text-xs font-medium text-slate-700">{subject.semester ? `Semestre ${subject.semester}` : 'No definido'}</dd></div>
-                      <div><dt className="text-[11px] text-stone-500">Créditos</dt><dd className="mt-0.5 text-xs font-medium text-slate-700">{subject.credits || 4} UV</dd></div>
+                      <div className="min-w-0">
+                        <dt className="text-[11px] text-stone-500">Carrera</dt>
+                        <dd className="mt-0.5 truncate text-xs font-medium text-slate-700">
+                          {subject.careerName}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] text-stone-500">Semestre</dt>
+                        <dd className="mt-0.5 text-xs font-medium text-slate-700">
+                          {subject.semester ? `Semestre ${subject.semester}` : 'No definido'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] text-stone-500">Créditos</dt>
+                        <dd className="mt-0.5 text-xs font-medium text-slate-700">
+                          {subject.credits || 4} UV
+                        </dd>
+                      </div>
                     </dl>
                   </div>
 
@@ -489,27 +673,50 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
                       type="button"
                       id={`btn-toggle-subject-${subject.id}`}
                       onClick={() => handleToggleActive(subject.id)}
-                      aria-label={subject.isActive ? `Inhabilitar ${subject.name}` : `Habilitar ${subject.name}`}
+                      aria-label={
+                        subject.isActive
+                          ? `Inhabilitar ${subject.name}`
+                          : `Habilitar ${subject.name}`
+                      }
                       className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 ${subject.isActive ? 'border-stone-200 bg-white text-slate-700 hover:bg-stone-50' : 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100'}`}
-                      title={subject.isActive ? 'Desactivar para tutorías' : 'Activar para tutorías'}
+                      title={
+                        subject.isActive ? 'Desactivar para tutorías' : 'Activar para tutorías'
+                      }
                     >
-                      {subject.isActive ? <ToggleRight aria-hidden="true" className="h-4 w-4" /> : <ToggleLeft aria-hidden="true" className="h-4 w-4" />}
+                      {subject.isActive ? (
+                        <ToggleRight aria-hidden="true" className="h-4 w-4" />
+                      ) : (
+                        <ToggleLeft aria-hidden="true" className="h-4 w-4" />
+                      )}
                       {subject.isActive ? 'Inhabilitar' : 'Habilitar'}
                     </button>
                     <button
                       type="button"
                       id={`btn-delete-subject-${subject.id}`}
-                      onClick={() => { setDeletingSubject(subject); setDeleteError(null); }}
+                      onClick={() => {
+                        setDeletingSubject(subject);
+                        setDeleteError(null);
+                      }}
                       aria-label={`Eliminar ${subject.name}`}
                       className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-medium text-stone-600 transition-colors hover:border-danger-border hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
                       title="Eliminar asignatura"
                     >
-                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Eliminar
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      Eliminar
                     </button>
                   </div>
                 </div>
               </article>
-            ))}
+                      ))}
+                            </div>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
       </section>
@@ -517,7 +724,9 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
       {deletingSubject && (
         <div
           id="modal-delete-subject-backdrop"
-          onClick={(event) => { if (event.target === event.currentTarget) setDeletingSubject(null); }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setDeletingSubject(null);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
         >
           <div
@@ -541,29 +750,40 @@ export const AdminSubjectsTab: React.FC<AdminSubjectsTabProps> = ({
 
             <div className="p-5 space-y-3">
               <p className="text-xs text-slate-600 leading-relaxed">
-                ¿Está seguro de que desea eliminar permanentemente la siguiente asignatura del catálogo institucional?
+                ¿Está seguro de que desea eliminar permanentemente la siguiente asignatura del
+                catálogo institucional?
               </p>
 
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs font-sans">
                 <div className="font-bold text-slate-900 text-sm">{deletingSubject.name}</div>
                 <div className="flex items-center gap-3 text-slate-500 text-[11px]">
-                  <span>Código: <strong className="font-mono text-slate-800">{deletingSubject.code}</strong></span>
+                  <span>
+                    Código:{' '}
+                    <strong className="font-mono text-slate-800">{deletingSubject.code}</strong>
+                  </span>
                   <span>•</span>
-                  <span>Créditos: <strong>{deletingSubject.credits || 4} UV</strong></span>
+                  <span>
+                    Créditos: <strong>{deletingSubject.credits || 4} UV</strong>
+                  </span>
                   <span>•</span>
                   <span>{deletingSubject.careerName}</span>
                 </div>
               </div>
 
               {deleteError && (
-                <div id="alert-delete-subject-error" role="alert" className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger">
+                <div
+                  id="alert-delete-subject-error"
+                  role="alert"
+                  className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger"
+                >
                   <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{deleteError}</span>
                 </div>
               )}
 
               <p className="text-[11px] text-amber-800 bg-warning-soft p-2.5 rounded-lg border border-warning-border">
-                Esta acción es irreversible y removerá la asignatura del plan de estudios y de las franjas docentes asociadas.
+                Esta acción es irreversible y removerá la asignatura del plan de estudios y de las
+                franjas docentes asociadas.
               </p>
             </div>
 

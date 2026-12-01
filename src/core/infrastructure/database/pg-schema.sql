@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS users (
   photo_url TEXT DEFAULT '',
   observations TEXT DEFAULT '',
   is_active BOOLEAN DEFAULT TRUE,
+  email_verified BOOLEAN NOT NULL DEFAULT TRUE,
   must_change_password BOOLEAN DEFAULT FALSE,
   session_version INT NOT NULL DEFAULT 0,
   created_at VARCHAR(50) DEFAULT ''
@@ -39,6 +40,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS semester INT DEFAULT 0;
 
 -- Soporte para bases de datos creadas antes del cambio obligatorio de contraseña
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INT NOT NULL DEFAULT 0;
 
 -- Normalized unique keys prevent duplicate accounts differing only by case or whitespace.
@@ -204,6 +206,15 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   created_at VARCHAR(50) NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS email_verification_tokens (
+  id VARCHAR(100) PRIMARY KEY,
+  user_id VARCHAR(100) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token VARCHAR(100) UNIQUE NOT NULL,
+  expires_at BIGINT NOT NULL,
+  used BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at VARCHAR(50) NOT NULL
+);
+
 -- Catálogo de asignaturas asignadas a cada docente (autoritativo)
 CREATE TABLE IF NOT EXISTS teacher_subjects (
   teacher_id VARCHAR(100) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -222,3 +233,4 @@ CREATE INDEX IF NOT EXISTS idx_tutoring_assistants_student ON tutoring_assistant
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications (destination_user_id, is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_teacher_availability_teacher ON teacher_availability (teacher_id, subject_course_id, schedule_slot_id);
 CREATE INDEX IF NOT EXISTS idx_password_reset_active_user ON password_reset_tokens (user_id, expires_at) WHERE used = false;
+CREATE INDEX IF NOT EXISTS idx_email_verification_active_user ON email_verification_tokens (user_id, expires_at) WHERE used = false;

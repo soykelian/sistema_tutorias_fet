@@ -1,11 +1,21 @@
 import { BusinessRuleException } from '../../domain/services/schedule-conflict.service';
 import { db } from '../../infrastructure/database/database';
-import { Tutoring, TutoringAssistant, TutoringStatus, TutoringType, User, UserRole } from '../../types';
+import {
+  Tutoring,
+  TutoringAssistant,
+  TutoringStatus,
+  TutoringType,
+  User,
+  UserRole,
+} from '../../types';
 
 export class JoinTutoringUseCase {
   public static execute(tutoringId: string, student: User): Tutoring {
     if (student.role !== UserRole.STUDENT) {
-      throw new BusinessRuleException('Solo los estudiantes pueden unirse como participantes invitados.', 'UNAUTHORIZED_ROLE');
+      throw new BusinessRuleException(
+        'Solo los estudiantes pueden unirse como participantes invitados.',
+        'UNAUTHORIZED_ROLE'
+      );
     }
 
     const tutoring = db.tutorings.find((t) => t.id === tutoringId);
@@ -13,29 +23,61 @@ export class JoinTutoringUseCase {
       throw new BusinessRuleException('La tutoría no existe.', 'NOT_FOUND');
     }
     if ((tutoring.type || TutoringType.GROUP) !== TutoringType.GROUP) {
-      throw new BusinessRuleException('Esta tutoría es individual y no admite participantes invitados.', 'INDIVIDUAL_TUTORING');
+      throw new BusinessRuleException(
+        'Esta tutoría es individual y no admite participantes invitados.',
+        'INDIVIDUAL_TUTORING'
+      );
     }
 
     if (tutoring.petitionerStudentId === student.id) {
-      throw new BusinessRuleException('Usted es el creador de esta solicitud de tutoría.', 'ALREADY_OWNER');
+      throw new BusinessRuleException(
+        'Usted es el creador de esta solicitud de tutoría.',
+        'ALREADY_OWNER'
+      );
     }
 
-    if (tutoring.status !== TutoringStatus.PENDING && tutoring.status !== TutoringStatus.APPROVED) {
+    if (tutoring.status !== TutoringStatus.APPROVED) {
       throw new BusinessRuleException(
-        'Solo puede unirse a tutorías pendientes o aprobadas que no hayan iniciado.',
+        'Solo puede unirse a tutorías grupales aprobadas por el docente.',
         'INVALID_STATUS_FOR_JOIN'
+      );
+    }
+
+    const dateInBogota = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (tutoring.reservDate && tutoring.reservDate < dateInBogota) {
+      throw new BusinessRuleException(
+        'No puede unirse a una tutoría cuya fecha ya pasó.',
+        'TUTORING_EXPIRED'
       );
     }
 
     const alreadyJoined = tutoring.assistants.some((a) => a.studentId === student.id);
     if (alreadyJoined) {
-      throw new BusinessRuleException('Ya se encuentra registrado como participante en esta tutoría.', 'ALREADY_JOINED');
+      throw new BusinessRuleException(
+        'Ya se encuentra registrado como participante en esta tutoría.',
+        'ALREADY_JOINED'
+      );
+    }
+
+    if (
+      tutoring.maxParticipants != null &&
+      tutoring.assistants.length >= tutoring.maxParticipants
+    ) {
+      throw new BusinessRuleException('La tutoría ya no tiene cupos disponibles.', 'NO_CAPACITY');
     }
 
     // Regla grupal: solo estudiantes de la misma carrera y semestre de la materia.
     const subject = db.subjects.find((s) => s.id === tutoring.subjectCourseId);
     if (subject?.careerId && student.careerId && subject.careerId !== student.careerId) {
-      throw new BusinessRuleException('Solo pueden unirse estudiantes de la misma carrera de la materia.', 'DIFFERENT_CAREER');
+      throw new BusinessRuleException(
+        'Solo pueden unirse estudiantes de la misma carrera de la materia.',
+        'DIFFERENT_CAREER'
+      );
     }
     if (
       subject?.semester &&
@@ -57,7 +99,7 @@ export class JoinTutoringUseCase {
       studentEmail: student.email,
       isPetitioner: false,
       hasAttended: false,
-      joinedAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
+      joinedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
     };
 
     tutoring.assistants.push(newAssistant);

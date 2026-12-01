@@ -66,7 +66,7 @@ export function runAuthzTests(): { total: number; passed: number; results: TestR
 
   test('requireRole(ADMIN): estudiante autenticado recibe 403', () => {
     const { nextCalled, res } = callMiddleware(requireRole(UserRole.ADMIN), {
-      user: { role: UserRole.STUDENT }
+      user: { role: UserRole.STUDENT },
     });
     if (nextCalled) throw new Error('Un estudiante no debe pasar requireRole(ADMIN)');
     if (res.statusCode !== 403) throw new Error(`Esperaba 403, recibió ${res.statusCode}`);
@@ -75,14 +75,14 @@ export function runAuthzTests(): { total: number; passed: number; results: TestR
 
   test('requireRole(ADMIN): administrador llama a next()', () => {
     const { nextCalled } = callMiddleware(requireRole(UserRole.ADMIN), {
-      user: { role: UserRole.ADMIN }
+      user: { role: UserRole.ADMIN },
     });
     if (!nextCalled) throw new Error('El administrador debe pasar requireRole(ADMIN)');
   });
 
   test('requireAuth: usuario con contraseña temporal recibe 403 PASSWORD_CHANGE_REQUIRED', () => {
     const { nextCalled, res } = callMiddleware(requireAuth, {
-      user: { role: UserRole.STUDENT, mustChangePassword: true }
+      user: { role: UserRole.STUDENT, mustChangePassword: true },
     });
     if (nextCalled) throw new Error('No debe llamar a next() si debe cambiar la contraseña');
     if (res.statusCode !== 403) throw new Error(`Esperaba 403, recibió ${res.statusCode}`);
@@ -93,7 +93,7 @@ export function runAuthzTests(): { total: number; passed: number; results: TestR
 
   test('requireRole(ADMIN): bloquea aunque el rol sea correcto si debe cambiar la contraseña', () => {
     const { nextCalled, res } = callMiddleware(requireRole(UserRole.ADMIN), {
-      user: { role: UserRole.ADMIN, mustChangePassword: true }
+      user: { role: UserRole.ADMIN, mustChangePassword: true },
     });
     if (nextCalled) throw new Error('No debe llamar a next() si debe cambiar la contraseña');
     if (res.statusCode !== 403) throw new Error(`Esperaba 403, recibió ${res.statusCode}`);
@@ -122,21 +122,19 @@ export function runAuthzTests(): { total: number; passed: number; results: TestR
 
   test('server.ts: /api/auth/register-teacher exige requireAuth y requireRole(ADMIN)', () => {
     const source = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
-    const routeLine = source
-      .split('\n')
-      .find((line) => line.includes("'/api/auth/register-teacher'"));
-    if (!routeLine) throw new Error('No se encontró la ruta /api/auth/register-teacher');
-    if (!routeLine.includes('requireAuth')) throw new Error('La ruta no exige requireAuth');
-    if (!routeLine.includes('requireRole(UserRole.ADMIN)')) {
+    const routeMatch = source.match(
+      /app\.post\(\s*'\/api\/auth\/register-teacher'([\s\S]*?)async \(req, res\)/
+    );
+    if (!routeMatch) throw new Error('No se encontró la ruta /api/auth/register-teacher');
+    const middleware = routeMatch[1];
+    if (!middleware.includes('requireAuth')) throw new Error('La ruta no exige requireAuth');
+    if (!middleware.includes('requireRole(UserRole.ADMIN)')) {
       throw new Error('La ruta no exige requireRole(UserRole.ADMIN)');
     }
   });
 
   test('AuthView.tsx: el formulario público ya no permite registrar docentes', () => {
-    const source = fs.readFileSync(
-      path.join(process.cwd(), 'src/components/AuthView.tsx'),
-      'utf8'
-    );
+    const source = fs.readFileSync(path.join(process.cwd(), 'src/components/AuthView.tsx'), 'utf8');
     if (source.includes('registerTeacher')) throw new Error('AuthView aún llama a registerTeacher');
     if (source.includes('registerRole')) {
       throw new Error('AuthView aún expone la selección del rol docente');
@@ -144,10 +142,7 @@ export function runAuthzTests(): { total: number; passed: number; results: TestR
   });
 
   test('AuthView.tsx: ya no expone la contraseña por defecto admin/password123', () => {
-    const source = fs.readFileSync(
-      path.join(process.cwd(), 'src/components/AuthView.tsx'),
-      'utf8'
-    );
+    const source = fs.readFileSync(path.join(process.cwd(), 'src/components/AuthView.tsx'), 'utf8');
     const demoLinks = source.match(/Acceso admin demo|password123/g);
     if (demoLinks) throw new Error('AuthView aún conserva el acceso demo con password123');
   });

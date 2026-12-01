@@ -12,7 +12,7 @@ interface ChangePasswordViewProps {
 export const ChangePasswordView: React.FC<ChangePasswordViewProps> = ({
   currentUser,
   onPasswordChanged,
-  onLogout
+  onLogout,
 }) => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -63,11 +63,15 @@ export const ChangePasswordView: React.FC<ChangePasswordViewProps> = ({
         </div>
 
         <div className="mb-5 p-3 bg-warning-soft border border-warning-border rounded-xl text-xs text-amber-800">
-          Tu cuenta tiene una contraseña temporal. Por seguridad debes cambiarla antes de usar el sistema.
+          Tu cuenta tiene una contraseña temporal. Por seguridad debes cambiarla antes de usar el
+          sistema.
         </div>
 
         {error && (
-          <div role="alert" className="mb-4 p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger">
+          <div
+            role="alert"
+            className="mb-4 p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger"
+          >
             <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -82,7 +86,10 @@ export const ChangePasswordView: React.FC<ChangePasswordViewProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="new-password" className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="new-password"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Nueva contraseña
             </label>
             <div className="relative">
@@ -105,13 +112,20 @@ export const ChangePasswordView: React.FC<ChangePasswordViewProps> = ({
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
               >
-                {showPassword ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showPassword ? (
+                  <EyeOff aria-hidden="true" className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
               </button>
             </div>
           </div>
 
           <div>
-            <label htmlFor="confirm-password" className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="confirm-password"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Confirmar contraseña
             </label>
             <div className="relative">

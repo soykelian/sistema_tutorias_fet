@@ -2,6 +2,7 @@ import { BusinessRuleException } from '../../domain/services/schedule-conflict.s
 import { TutoringStateMachineService } from '../../domain/services/state-machine.service';
 import { db } from '../../infrastructure/database/database';
 import { Tutoring, TutoringStatus, TutoringType, User, UserRole } from '../../types';
+import { isTeacherCreatedGroupTutoring } from '../../utils/tutoring-permissions';
 
 export interface CancelTutoringDto {
   tutoringId: string;
@@ -20,12 +21,25 @@ export class CancelTutoringUseCase {
     const isAdmin = user.role === UserRole.ADMIN;
     const isTeacher = user.role === UserRole.TEACHER && user.id === tutoring.teacherId;
 
+    if (isOwner && isTeacherCreatedGroupTutoring(tutoring)) {
+      throw new BusinessRuleException(
+        'Solo el docente asignado o un administrador pueden cancelar una tutoría grupal creada por un docente.',
+        'FORBIDDEN'
+      );
+    }
+
     if (!isOwner && !isAdmin && !isTeacher) {
-      throw new BusinessRuleException('No tiene permisos para cancelar o rechazar esta tutoría.', 'FORBIDDEN');
+      throw new BusinessRuleException(
+        'No tiene permisos para cancelar o rechazar esta tutoría.',
+        'FORBIDDEN'
+      );
     }
 
     if (!dto.reason || dto.reason.trim().length < 4) {
-      throw new BusinessRuleException('Debe indicar un motivo de cancelación detallado.', 'REASON_REQUIRED');
+      throw new BusinessRuleException(
+        'Debe indicar un motivo de cancelación detallado.',
+        'REASON_REQUIRED'
+      );
     }
 
     if (tutoring.status === TutoringStatus.CANCELLED) {
@@ -35,7 +49,9 @@ export class CancelTutoringUseCase {
     // Validar transición hacia CANCELLED
     TutoringStateMachineService.ensureValidTransition(tutoring.status, TutoringStatus.CANCELLED);
 
-    const remainingParticipants = tutoring.assistants.filter((assistant) => assistant.studentId !== user.id);
+    const remainingParticipants = tutoring.assistants.filter(
+      (assistant) => assistant.studentId !== user.id
+    );
     if (
       isOwner &&
       (tutoring.type || TutoringType.GROUP) === TutoringType.GROUP &&

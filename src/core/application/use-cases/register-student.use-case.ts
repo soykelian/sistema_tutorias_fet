@@ -21,24 +21,39 @@ export interface RegisterStudentDto {
 export class RegisterStudentUseCase {
   public static execute(dto: RegisterStudentDto): User {
     if (!dto.fullName || dto.fullName.trim().length < 10) {
-      throw new BusinessRuleException('El nombre completo debe tener al menos 10 caracteres.', 'INVALID_NAME');
+      throw new BusinessRuleException(
+        'El nombre completo debe tener al menos 10 caracteres.',
+        'INVALID_NAME'
+      );
     }
 
     if (!dto.email || !dto.email.includes('@')) {
-      throw new BusinessRuleException('El correo institucional es obligatorio y debe ser válido.', 'INVALID_EMAIL');
+      throw new BusinessRuleException(
+        'El correo institucional es obligatorio y debe ser válido.',
+        'INVALID_EMAIL'
+      );
     }
 
     if (!dto.account || dto.account.trim().length < 6) {
-      throw new BusinessRuleException('El número de cuenta institucional es obligatorio.', 'INVALID_ACCOUNT');
+      throw new BusinessRuleException(
+        'El número de cuenta institucional es obligatorio.',
+        'INVALID_ACCOUNT'
+      );
     }
 
     const usernameLower = dto.username.toLowerCase().trim();
     if (db.users.some((u) => u.username.toLowerCase() === usernameLower)) {
-      throw new BusinessRuleException('El nombre de usuario ya está en uso. Por favor elija otro.', 'USERNAME_TAKEN');
+      throw new BusinessRuleException(
+        'El nombre de usuario ya está en uso. Por favor elija otro.',
+        'USERNAME_TAKEN'
+      );
     }
 
     if (db.users.some((u) => u.account === dto.account.trim())) {
-      throw new BusinessRuleException('El número de cuenta ya se encuentra registrado.', 'ACCOUNT_TAKEN');
+      throw new BusinessRuleException(
+        'El número de cuenta ya se encuentra registrado.',
+        'ACCOUNT_TAKEN'
+      );
     }
 
     const fullName = formatPersonName(dto.fullName);
@@ -74,7 +89,7 @@ export class RegisterStudentUseCase {
       admissionDate: dto.admissionDate,
       semester: dto.semester || 1,
       isActive: true,
-      createdAt: new Date().toISOString().split('T')[0]
+      createdAt: new Date().toISOString().split('T')[0],
     };
 
     db.users.push(newUser);

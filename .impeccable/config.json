@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-11-30T17:35:53.406Z",
+        "reason": "Codex: Arial is an intentional cross-client fallback in HTML email templates for broad email-client compatibility."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/core/infrastructure/email/email-service.ts"
+        ],
+        "createdAt": "2026-11-30T17:35:53.475Z",
+        "reason": "Codex: Accent borders are intentional email callouts highlighting schedule and location details in email-only templates."
+      }
+    ]
+  }
+}

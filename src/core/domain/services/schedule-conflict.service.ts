@@ -23,7 +23,10 @@ export class ScheduleConflictService {
 
     const parts = reservDate.split('-');
     if (parts.length !== 3) {
-      throw new BusinessRuleException('Formato de fecha inválido. Utilice YYYY-MM-DD.', 'INVALID_DATE_FORMAT');
+      throw new BusinessRuleException(
+        'Formato de fecha inválido. Utilice YYYY-MM-DD.',
+        'INVALID_DATE_FORMAT'
+      );
     }
 
     const targetDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
@@ -97,7 +100,9 @@ export class ScheduleConflictService {
     );
 
     if (conflict) {
-      const where = normBlock ? `'${spaceName.trim()}' (Bloque ${blockName!.trim()})` : `'${spaceName.trim()}'`;
+      const where = normBlock
+        ? `'${spaceName.trim()}' (Bloque ${blockName!.trim()})`
+        : `'${spaceName.trim()}'`;
       throw new BusinessRuleException(
         `La sección/aula ${where} ya está reservada para la tutoría ${conflict.code} en ese mismo horario.`,
         'SECTION_NOT_AVAILABLE'

@@ -1,7 +1,17 @@
-import { BusinessRuleException, ScheduleConflictService } from '../../domain/services/schedule-conflict.service';
+import {
+  BusinessRuleException,
+  ScheduleConflictService,
+} from '../../domain/services/schedule-conflict.service';
 import { TutoringStateMachineService } from '../../domain/services/state-machine.service';
 import { db } from '../../infrastructure/database/database';
-import { Tutoring, TutoringModality, TutoringStatus, TutoringType, User, UserRole } from '../../types';
+import {
+  Tutoring,
+  TutoringModality,
+  TutoringStatus,
+  TutoringType,
+  User,
+  UserRole,
+} from '../../types';
 
 export interface ApproveTutoringDto {
   tutoringId: string;
@@ -13,7 +23,10 @@ export interface ApproveTutoringDto {
 export class ApproveTutoringUseCase {
   public static execute(dto: ApproveTutoringDto, approver: User): Tutoring {
     if (approver.role !== UserRole.ADMIN && approver.role !== UserRole.TEACHER) {
-      throw new BusinessRuleException('Solo los administradores o docentes tutores pueden aprobar tutorías.', 'UNAUTHORIZED_ROLE');
+      throw new BusinessRuleException(
+        'Solo los administradores o docentes tutores pueden aprobar tutorías.',
+        'UNAUTHORIZED_ROLE'
+      );
     }
 
     const tutoring = db.tutorings.find((t) => t.id === dto.tutoringId);
@@ -23,7 +36,10 @@ export class ApproveTutoringUseCase {
 
     // Si quien aprueba es docente, debe ser el docente asignado a la tutoría
     if (approver.role === UserRole.TEACHER && tutoring.teacherId !== approver.id) {
-      throw new BusinessRuleException('Solo puede aprobar tutorías en las que usted sea el docente asignado.', 'UNAUTHORIZED_TEACHER');
+      throw new BusinessRuleException(
+        'Solo puede aprobar tutorías en las que usted sea el docente asignado.',
+        'UNAUTHORIZED_TEACHER'
+      );
     }
 
     // Validar máquina de estados (-1 a 1)
@@ -58,7 +74,6 @@ export class ApproveTutoringUseCase {
         tutoring.id,
         block
       );
-
     }
 
     tutoring.status = TutoringStatus.APPROVED;

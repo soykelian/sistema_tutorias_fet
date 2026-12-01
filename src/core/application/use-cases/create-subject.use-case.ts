@@ -48,7 +48,7 @@ export class CreateSubjectUseCase {
       semester: dto.semester || 1,
       careerId: dto.careerId || getDefaultCareer().id,
       careerName: dto.careerName?.trim() || getDefaultCareer().name,
-      isActive: true
+      isActive: true,
     };
 
     db.subjects.push(newSubject);

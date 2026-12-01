@@ -87,7 +87,7 @@ export class RegisterTeacherUseCase {
       birthDate: '1985-06-15',
       admissionDate: new Date().toISOString().split('T')[0],
       isActive: true,
-      createdAt: new Date().toISOString().split('T')[0]
+      createdAt: new Date().toISOString().split('T')[0],
     };
 
     db.users.push(newTeacher);
@@ -115,7 +115,7 @@ export class RegisterTeacherUseCase {
             subjectCourseName: subject.name,
             scheduleSlotId: slot.id,
             scheduleLabel: slot.label,
-            isAvailable: true
+            isAvailable: true,
           };
           db.teacherAvailability.push(avail);
         });

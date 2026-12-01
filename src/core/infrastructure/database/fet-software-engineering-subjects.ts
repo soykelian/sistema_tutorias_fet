@@ -103,16 +103,18 @@ export const FET_SOFTWARE_ENGINEERING_CURRICULUM: FetSubjectItem[] = [
 
   // 10 SEMESTRE
   { semester: 10, name: 'Práctica Profesional', code: 'IS-1001' },
-  { semester: 10, name: 'Opción de Grado III', code: 'IS-1002' }
+  { semester: 10, name: 'Opción de Grado III', code: 'IS-1002' },
 ];
 
-export const INITIAL_FET_SUBJECTS: SubjectCourse[] = FET_SOFTWARE_ENGINEERING_CURRICULUM.map((item, index) => ({
-  id: `sub-fet-${index + 1}`,
-  name: item.name,
-  code: item.code,
-  credits: item.credits || 0,
-  semester: item.semester,
-  careerId: 'car-fet-software',
-  careerName: 'Ingeniería de Software',
-  isActive: true
-}));
+export const INITIAL_FET_SUBJECTS: SubjectCourse[] = FET_SOFTWARE_ENGINEERING_CURRICULUM.map(
+  (item, index) => ({
+    id: `sub-fet-${index + 1}`,
+    name: item.name,
+    code: item.code,
+    credits: item.credits || 0,
+    semester: item.semester,
+    careerId: 'car-fet-software',
+    careerName: 'Ingeniería de Software',
+    isActive: true,
+  })
+);

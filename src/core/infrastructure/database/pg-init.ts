@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { ensureDatabaseExists, getPgPool } from './pg-pool';
 import {
@@ -10,7 +11,7 @@ import {
   INITIAL_SUBJECTS,
   INITIAL_TEACHER_AVAILABILITY,
   INITIAL_TUTORINGS,
-  INITIAL_USERS
+  INITIAL_USERS,
 } from './initial-data';
 import { CAREERS } from './careers-data';
 
@@ -24,7 +25,7 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
     // 2. Read and execute DDL schema
     const possiblePaths = [
       path.join(process.cwd(), 'src', 'core', 'infrastructure', 'database', 'pg-schema.sql'),
-      typeof __dirname !== 'undefined' ? path.join(__dirname, 'pg-schema.sql') : ''
+      typeof __dirname !== 'undefined' ? path.join(__dirname, 'pg-schema.sql') : '',
     ].filter(Boolean);
 
     let schemaSql = '';
@@ -42,13 +43,29 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
     await pool.query(schemaSql);
     console.log('[PostgreSQL] Esquema de tablas verificado y actualizado con éxito.');
 
+    // Las cuentas estudiantiles pendientes del flujo anterior quedan habilitadas
+    // ahora que el registro ya no requiere verificación ni aprobación manual.
+    const enabledPendingStudents = await pool.query(
+      `UPDATE users
+       SET is_active = TRUE, email_verified = TRUE
+       WHERE role = 'STUDENT' AND is_active = FALSE AND email_verified = FALSE;`
+    );
+    if ((enabledPendingStudents.rowCount || 0) > 0) {
+      console.log(
+        `[PostgreSQL] ${enabledPendingStudents.rowCount} cuenta(s) estudiantil(es) pendiente(s) habilitada(s).`
+      );
+    }
+
     // Retirar teléfonos personales existentes de usuarios y de los asistentes de tutoría.
     await pool.query(`ALTER TABLE users DROP COLUMN IF EXISTS phone;`);
     await pool.query(`ALTER TABLE tutoring_assistants DROP COLUMN IF EXISTS student_phone;`);
 
     // Asegurar cupos por defecto de las aulas conocidas sin sobrescribir valores ya configurados
     for (const sec of INITIAL_SECTIONS) {
-      await pool.query(`UPDATE sections SET capacity = $2 WHERE id = $1 AND capacity = 0;`, [sec.id, sec.capacity]);
+      await pool.query(`UPDATE sections SET capacity = $2 WHERE id = $1 AND capacity = 0;`, [
+        sec.id,
+        sec.capacity,
+      ]);
     }
 
     // Seed / asegurar el catálogo de carreras (idempotente)
@@ -62,8 +79,12 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
     }
     // Soporte para bases creadas antes de los campos block / cancel_reason en tutorings
     await pool.query(`ALTER TABLE tutorings ADD COLUMN IF NOT EXISTS block TEXT DEFAULT '';`);
-    await pool.query(`ALTER TABLE tutorings ADD COLUMN IF NOT EXISTS cancel_reason TEXT DEFAULT '';`);
-    await pool.query(`ALTER TABLE tutorings ALTER COLUMN score TYPE NUMERIC(3,1) USING score::numeric;`);
+    await pool.query(
+      `ALTER TABLE tutorings ADD COLUMN IF NOT EXISTS cancel_reason TEXT DEFAULT '';`
+    );
+    await pool.query(
+      `ALTER TABLE tutorings ALTER COLUMN score TYPE NUMERIC(3,1) USING score::numeric;`
+    );
     // Migración: calificaciones históricas (score único) a ratings por participante
     await pool.query(
       `INSERT INTO tutoring_ratings (id, tutoring_id, student_id, student_name, score, student_comment, created_at)
@@ -74,8 +95,12 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
          AND NOT EXISTS (SELECT 1 FROM tutoring_ratings r WHERE r.tutoring_id = t.id AND r.student_id = t.petitioner_student_id);`
     );
     // Corrección: quitar sufijo "(FET)" si quedó de versiones previas
-    await pool.query(`UPDATE careers SET name = 'Ingeniería de Software' WHERE id = 'car-fet-software';`);
-    await pool.query(`UPDATE careers SET name = REPLACE(name, ' (FET)', '') WHERE name LIKE '% (FET)%';`);
+    await pool.query(
+      `UPDATE careers SET name = 'Ingeniería de Software' WHERE id = 'car-fet-software';`
+    );
+    await pool.query(
+      `UPDATE careers SET name = REPLACE(name, ' (FET)', '') WHERE name LIKE '% (FET)%';`
+    );
 
     // Normalizar career_id inconsistentes de versiones previas (car-1 -> car-fet-software)
     await pool.query(
@@ -101,9 +126,59 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
 
     // 3. Check if users table is populated
     const countRes = await pool.query('SELECT COUNT(*) as count FROM users;');
-    const userCount = parseInt(countRes.rows[0].count, 10);
+    let userCount = parseInt(countRes.rows[0].count, 10);
 
-    if (userCount === 0) {
+    if (userCount === 0 && process.env.NODE_ENV === 'production') {
+      const username = (process.env.BOOTSTRAP_ADMIN_USERNAME || '').trim().toLowerCase();
+      const email = (process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+      const password = process.env.BOOTSTRAP_ADMIN_PASSWORD || '';
+      const fullName = (
+        process.env.BOOTSTRAP_ADMIN_FULL_NAME || 'Administrador del Sistema'
+      ).trim();
+      if (
+        username.length < 3 ||
+        username.length > 40 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ||
+        password.length < 20 ||
+        /password123|change|example|test/i.test(password)
+      ) {
+        throw new Error(
+          'La base de datos de producción está vacía. Configura BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_EMAIL y una BOOTSTRAP_ADMIN_PASSWORD aleatoria de al menos 20 caracteres para crear la primera cuenta administrativa.'
+        );
+      }
+      const passwordHash = await bcrypt.hash(password, 12);
+      await pool.query(
+        `INSERT INTO users (id, username, password_hash, full_name, alias, email, role,
+                            is_active, email_verified, must_change_password, created_at)
+         VALUES ($1, $2, $3, $4, $4, $5, 'ADMIN', true, true, true, $6);`,
+        [
+          `usr-admin-${randomUUID()}`,
+          username,
+          passwordHash,
+          fullName,
+          email,
+          new Date().toISOString(),
+        ]
+      );
+      await pool.query(
+        `INSERT INTO institution (id, name, vision, mission, address, phone, email, logo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING;`,
+        [
+          INITIAL_INSTITUTION.id,
+          INITIAL_INSTITUTION.name,
+          INITIAL_INSTITUTION.vision,
+          INITIAL_INSTITUTION.mission,
+          INITIAL_INSTITUTION.address,
+          INITIAL_INSTITUTION.phone,
+          INITIAL_INSTITUTION.email,
+          INITIAL_INSTITUTION.logo,
+        ]
+      );
+      userCount = 1;
+      console.log(
+        '[PostgreSQL] Cuenta administradora inicial creada desde variables de aprovisionamiento.'
+      );
+    } else if (userCount === 0) {
       console.log('[PostgreSQL] Base de datos vacía. Sembrando datos iniciales...');
 
       // Seed Users
@@ -131,7 +206,7 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
             u.photoUrl || '',
             u.observations || '',
             u.isActive,
-            u.createdAt
+            u.createdAt,
           ]
         );
       }
@@ -170,7 +245,7 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
             a.scheduleLabel,
             a.subjectCourseId,
             a.subjectCourseName,
-            a.isAvailable
+            a.isAvailable,
           ]
         );
       }
@@ -208,7 +283,7 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
             t.studentComment || null,
             t.teacherComment || null,
             t.attachmentName || null,
-            t.createdAt
+            t.createdAt,
           ]
         );
 
@@ -228,7 +303,7 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
                 asst.studentEmail,
                 asst.isPetitioner,
                 asst.hasAttended,
-                asst.joinedAt
+                asst.joinedAt,
               ]
             );
           }
@@ -267,7 +342,7 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
           INITIAL_INSTITUTION.address,
           INITIAL_INSTITUTION.phone,
           INITIAL_INSTITUTION.email,
-          INITIAL_INSTITUTION.logo
+          INITIAL_INSTITUTION.logo,
         ]
       );
 
@@ -309,44 +384,82 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
       [defaultSlotIds]
     );
 
-    // Migración idempotente: los usuarios con hash vacío o no-bcrypt reciben la
-    // contraseña histórica 'password123' ya hasheada. Así se elimina el fallback
-    // de compatibilidad en comparePassword sin dejar cuentas sin acceso, y se
-    // obliga a esas cuentas a definir una contraseña propia en el primer ingreso.
+    // Las cuentas heredadas nunca reciben una contraseña conocida en producción.
+    const bootstrapPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD || '';
+    const hasBootstrapPassword =
+      bootstrapPassword.length >= 20 && !/password123|change|example|test/i.test(bootstrapPassword);
     const legacyUsers = await pool.query(
-      `SELECT id FROM users WHERE password_hash IS NULL OR password_hash = '' OR password_hash NOT LIKE '$2%';`
+      `SELECT id, role FROM users WHERE password_hash IS NULL OR password_hash = '' OR password_hash NOT LIKE '$2%';`
     );
     if (legacyUsers.rows.length > 0) {
-      const defaultHash = await bcrypt.hash('password123', 10);
-      for (const row of legacyUsers.rows) {
-        await pool.query(
-          'UPDATE users SET password_hash = $1, must_change_password = TRUE WHERE id = $2;',
-          [defaultHash, row.id]
+      if (process.env.NODE_ENV === 'production') {
+        for (const row of legacyUsers.rows) {
+          const canResetAdmin = row.role === 'ADMIN' && hasBootstrapPassword;
+          const replacementHash = await bcrypt.hash(
+            canResetAdmin ? bootstrapPassword : randomBytes(32).toString('hex'),
+            12
+          );
+          await pool.query(
+            `UPDATE users SET password_hash = $1, is_active = $2,
+                               must_change_password = TRUE, session_version = session_version + 1
+             WHERE id = $3;`,
+            [replacementHash, canResetAdmin, row.id]
+          );
+        }
+        console.error(
+          `[PostgreSQL] Se invalidaron las credenciales de ${legacyUsers.rows.length} cuentas heredadas. Las cuentas administrativas se restablecieron solo si se configuró BOOTSTRAP_ADMIN_PASSWORD; verifica y recupera las demás mediante un proceso administrativo seguro.`
+        );
+      } else {
+        const defaultHash = await bcrypt.hash('password123', 10);
+        for (const row of legacyUsers.rows) {
+          await pool.query(
+            'UPDATE users SET password_hash = $1, must_change_password = TRUE WHERE id = $2;',
+            [defaultHash, row.id]
+          );
+        }
+        console.log(
+          `[PostgreSQL] Se migraron ${legacyUsers.rows.length} contraseñas heredadas y se exigirá cambiarlas al iniciar sesión.`
         );
       }
-      console.log(
-        `[PostgreSQL] Se migraron ${legacyUsers.rows.length} contraseñas heredadas a hashes bcrypt y quedaron marcadas para cambio obligatorio.`
-      );
     }
 
-    // Pasada idempotente (b): cuentas que ya tienen hash bcrypt pero siguen usando
-    // la contraseña por defecto quedan marcadas para cambio obligatorio en el
-    // próximo ingreso.
+    // Invalidar la contraseña histórica conocida, incluso si una versión anterior ya
+    // la convirtió en bcrypt. En producción esas cuentas quedan deshabilitadas.
     const defaultMatch = await pool.query(
-      `SELECT id, password_hash FROM users WHERE must_change_password = FALSE;`
+      `SELECT id, password_hash, role FROM users
+       WHERE must_change_password = TRUE OR id = ANY($1::varchar[]);`,
+      [INITIAL_USERS.map((user) => user.id)]
     );
     if (defaultMatch.rows.length > 0) {
-      let flagged = 0;
+      let invalidated = 0;
       for (const row of defaultMatch.rows) {
         const isDefault = await bcrypt.compare('password123', row.password_hash);
         if (isDefault) {
-          await pool.query('UPDATE users SET must_change_password = TRUE WHERE id = $1;', [row.id]);
-          flagged++;
+          if (process.env.NODE_ENV === 'production') {
+            const canResetAdmin = row.role === 'ADMIN' && hasBootstrapPassword;
+            const replacementHash = await bcrypt.hash(
+              canResetAdmin ? bootstrapPassword : randomBytes(32).toString('hex'),
+              12
+            );
+            await pool.query(
+              `UPDATE users SET password_hash = $1, is_active = $2,
+                                 must_change_password = TRUE, session_version = session_version + 1
+              WHERE id = $3;`,
+              [replacementHash, canResetAdmin, row.id]
+            );
+          } else {
+            await pool.query('UPDATE users SET must_change_password = TRUE WHERE id = $1;', [
+              row.id,
+            ]);
+          }
+          invalidated++;
         }
       }
-      if (flagged > 0) {
+      if (invalidated > 0) {
         console.log(
-          `[PostgreSQL] ${flagged} cuentas usaban la contraseña por defecto y quedaron marcadas para cambio obligatorio.`
+          process.env.NODE_ENV === 'production'
+            ? `[PostgreSQL] Se invalidaron las credenciales históricas de ${invalidated} cuentas. Las cuentas administrativas se restablecieron con la clave de aprovisionamiento; verifica y recupera las demás de forma segura.`
+            : `[PostgreSQL] ${invalidated} cuentas usaban la contraseña histórica y quedaron marcadas para cambio obligatorio.`
         );
       }
     }
@@ -365,13 +478,13 @@ export async function initPostgres(): Promise<{ success: boolean; message: strin
 
     return {
       success: true,
-      message: 'PostgreSQL conectado e inicializado correctamente.'
+      message: 'PostgreSQL conectado e inicializado correctamente.',
     };
   } catch (error: any) {
     console.error('[PostgreSQL] Error al inicializar:', error.message);
     return {
       success: false,
-      message: error.message
+      message: error.message,
     };
   }
 }

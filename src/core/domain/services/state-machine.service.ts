@@ -5,7 +5,10 @@ export class TutoringStateMachineService {
   /**
    * Valida la validez de la transición de estado según las reglas del sistema original
    */
-  public static ensureValidTransition(currentStatus: TutoringStatus, targetStatus: TutoringStatus): void {
+  public static ensureValidTransition(
+    currentStatus: TutoringStatus,
+    targetStatus: TutoringStatus
+  ): void {
     if (currentStatus === targetStatus) {
       return;
     }
@@ -23,7 +26,10 @@ export class TutoringStateMachineService {
 
       case TutoringStatus.APPROVED:
         // Desde APPROVED se puede Iniciar (0) o Cancelar (3)
-        if (targetStatus !== TutoringStatus.IN_PROGRESS && targetStatus !== TutoringStatus.CANCELLED) {
+        if (
+          targetStatus !== TutoringStatus.IN_PROGRESS &&
+          targetStatus !== TutoringStatus.CANCELLED
+        ) {
           throw new BusinessRuleException(
             `Una tutoría aprobada solo puede pasar a estado En Proceso o Cancelada.`,
             'INVALID_STATE_TRANSITION'

@@ -11,10 +11,13 @@ import {
   TutoringStatus,
   TutoringType,
   User,
-  UserRole
+  UserRole,
 } from '../core/types';
 import { ApiClient } from '../core/presentation/api-client';
 import { StatusBadge } from './StatusBadge';
+import { classifyAdminTutorings } from '../core/domain/services/student-tutoring-classification.service';
+import { TutoringHistoryCard } from './TutoringHistoryCard';
+import { formatDateLabel, formatScheduleLabel } from '../core/utils/time-formatting';
 import { AdminSubjectsTab } from './AdminSubjectsTab';
 import { AdminTeachersTab } from './AdminTeachersTab';
 import { AdminCareersTab } from './AdminCareersTab';
@@ -31,14 +34,14 @@ import {
   Pie,
   Cell,
   Legend,
-  CartesianGrid
+  CartesianGrid,
 } from 'recharts';
 import {
   YafaPageHeader,
   YafaCard,
   YafaStatus,
   YafaChartSkeleton,
-  YAFA_ACCENTS
+  YAFA_ACCENTS,
 } from './admin/yafaDashboard';
 import {
   LayoutDashboard,
@@ -79,7 +82,8 @@ import {
   Plus,
   CalendarDays,
   ExternalLink,
-  X
+  X,
+  Pencil,
 } from 'lucide-react';
 import { AttachmentViewerModal } from './AttachmentViewerModal';
 import { TutoringCalendarView } from './TutoringCalendarView';
@@ -103,18 +107,15 @@ interface AdminDashboardProps {
     inProgressCount: number;
     completedCount: number;
     cancelledCount: number;
-    averageRating: number;
     totalStudents: number;
     totalTeachers: number;
     attendanceRate?: number;
     completionRate?: number;
     cancellationRate?: number;
-    totalReviews?: number;
     modalityDistribution?: { name: string; count: number; percentage: number; color: string }[];
     statusDistribution: { name: string; count: number; color: string }[];
     courseFrequency: { subject: string; fullName?: string; count: number }[];
-    ratingDistribution: { stars: string; count: number; color?: string }[];
-    teacherWorkload?: { name: string; total: number; completed: number; avgRating: number }[];
+    teacherWorkload?: { name: string; total: number; completed: number }[];
     timeline?: { date: string; count: number }[];
   } | null;
   onRefresh: () => void;
@@ -137,19 +138,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onRefresh,
   onTutoringUpdated,
   onOpenRegister,
-  onOpenTests
+  onOpenTests,
 }) => {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'careers' | 'subjects' | 'teachers' | 'tutorings' | 'users' | 'binnacle'
   >('overview');
+  const [binnaclePage, setBinnaclePage] = useState(1);
+  const binnaclePageSize = 10;
+  const binnaclePageCount = Math.max(1, Math.ceil(binnacle.length / binnaclePageSize));
+  const currentBinnaclePage = Math.min(binnaclePage, binnaclePageCount);
+  const visibleBinnacleEntries = binnacle.slice(
+    (currentBinnaclePage - 1) * binnaclePageSize,
+    currentBinnaclePage * binnaclePageSize
+  );
 
   // Filter for tutorings list
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [tutoringOriginFilter, setTutoringOriginFilter] = useState<'all' | 'student' | 'teacher'>('all');
+  const [tutoringTypeFilter, setTutoringTypeFilter] = useState<'all' | TutoringType>('all');
+  const [tutoringModalityFilter, setTutoringModalityFilter] = useState<'all' | TutoringModality>('all');
+  const [tutoringDateFilter, setTutoringDateFilter] = useState('');
+  const [tutoringSubjectFilter, setTutoringSubjectFilter] = useState('all');
+  const [tutoringStudentFilter, setTutoringStudentFilter] = useState('all');
+  const [tutoringTeacherFilter, setTutoringTeacherFilter] = useState('all');
+  const [tutoringScope, setTutoringScope] = useState<'all' | 'studentRequests' | 'teacherCreated' | 'active' | 'history'>('all');
   const [tutoringSearch, setTutoringSearch] = useState<string>('');
+  const [tutoringPage, setTutoringPage] = useState(1);
   const [displayMode, setDisplayMode] = useState<'list' | 'calendar'>('list');
   const [selectedCalendarTutoring, setSelectedCalendarTutoring] = useState<Tutoring | null>(null);
   const [selectedDetailTutoring, setSelectedDetailTutoring] = useState<Tutoring | null>(null);
-  const [viewingAttachment, setViewingAttachment] = useState<{ fileName: string; fileUrl: string } | null>(null);
+  const [viewingAttachment, setViewingAttachment] = useState<{
+    fileName: string;
+    fileUrl: string;
+  } | null>(null);
   const [scheduleTab, setScheduleTab] = useState<'schedule' | 'events'>('schedule');
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [selectedScheduleDay, setSelectedScheduleDay] = useState<string>('all');
@@ -177,7 +198,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     dashCareerFilter === 'all' ? users : users.filter((u) => u.careerId === dashCareerFilter);
   const dashSubjects = subjects.filter((s) => {
     if (dashCareerFilter !== 'all' && s.careerId !== dashCareerFilter) return false;
-    if (dashSemesterFilter !== 'all' && s.semester && Number(s.semester) !== Number(dashSemesterFilter)) return false;
+    if (
+      dashSemesterFilter !== 'all' &&
+      s.semester &&
+      Number(s.semester) !== Number(dashSemesterFilter)
+    )
+      return false;
     return true;
   });
 
@@ -194,7 +220,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         (t) =>
           subjectCareerMap.get(t.subjectCourseId) === c.id &&
           subjectSemesterMap.get(t.subjectCourseId) === sem
-      ).length
+      ).length,
     }))
   );
   // Approval Modal State
@@ -218,6 +244,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [deleteUserLoading, setDeleteUserLoading] = useState<boolean>(false);
   const [deleteUserError, setDeleteUserError] = useState<string | null>(null);
   const [deleteUserSuccess, setDeleteUserSuccess] = useState<string | null>(null);
+  const [editingStudent, setEditingStudent] = useState<User | null>(null);
+  const [studentDraft, setStudentDraft] = useState({
+    fullName: '',
+    email: '',
+    account: '',
+    careerId: '',
+    semester: '0',
+  });
+  const [editStudentLoading, setEditStudentLoading] = useState(false);
+  const [editStudentError, setEditStudentError] = useState<string | null>(null);
+  const [editStudentSuccess, setEditStudentSuccess] = useState<string | null>(null);
 
   const formatTutoringDateTime = (dateStr: string, timeLabel?: string, reservTime?: string) => {
     let dayName = '';
@@ -234,18 +271,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const rawDay = d.toLocaleDateString('es-CO', { weekday: 'short' });
         dayName = rawDay.charAt(0).toUpperCase() + rawDay.slice(1);
         const rawMonth = d.toLocaleDateString('es-CO', { month: 'short' });
-        formattedDate = `${dayName}, ${day} ${rawMonth} ${year}`;
-        shortDate = `${day.toString().padStart(2, '0')}/${(month + 1).toString().padStart(2, '0')}/${year}`;
+        formattedDate = formatDateLabel(dateStr, 'Fecha sin definir');
+        shortDate = formattedDate;
       }
     }
 
-    const timeDisplay = reservTime || timeLabel || 'Horario por asignar';
+    const timeDisplay = formatScheduleLabel(reservTime || timeLabel) || 'Horario por asignar';
 
     return {
       dayName,
       formattedDate,
       shortDate,
-      timeDisplay
+      timeDisplay,
     };
   };
 
@@ -258,8 +295,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       t.petitionerStudentName.toLowerCase().includes(tutoringSearch.toLowerCase()) ||
       t.teacherName.toLowerCase().includes(tutoringSearch.toLowerCase()) ||
       t.subjectCourseName.toLowerCase().includes(tutoringSearch.toLowerCase());
-    return matchesStatus && matchesQuery;
+    const createdByTeacher =
+      (t.createdByRole || t.creatorRole) === UserRole.TEACHER || t.petitionerStudentId === t.teacherId;
+    const matchesOrigin = tutoringOriginFilter === 'all' ||
+      (tutoringOriginFilter === 'teacher' ? createdByTeacher : !createdByTeacher);
+    return matchesStatus && matchesQuery && matchesOrigin &&
+      (tutoringTypeFilter === 'all' || (t.type || TutoringType.GROUP) === tutoringTypeFilter) &&
+      (tutoringModalityFilter === 'all' || t.modality === tutoringModalityFilter) &&
+      (!tutoringDateFilter || t.reservDate === tutoringDateFilter) &&
+      (tutoringSubjectFilter === 'all' || t.subjectCourseId === tutoringSubjectFilter) &&
+      (tutoringStudentFilter === 'all' || t.petitionerStudentId === tutoringStudentFilter ||
+        (t.assistants || []).some((assistant) => assistant.studentId === tutoringStudentFilter)) &&
+      (tutoringTeacherFilter === 'all' || t.teacherId === tutoringTeacherFilter);
   });
+  const adminTutoringBuckets = classifyAdminTutorings(filteredTutorings);
+  const tutoringScopeIds = new Set(
+    (tutoringScope === 'studentRequests'
+      ? adminTutoringBuckets.studentRequests
+      : tutoringScope === 'teacherCreated'
+        ? adminTutoringBuckets.teacherCreated
+        : tutoringScope === 'active'
+          ? adminTutoringBuckets.active
+          : tutoringScope === 'history'
+            ? adminTutoringBuckets.history
+            : filteredTutorings
+    ).map((tutoring) => tutoring.id)
+  );
+  const scopedTutorings = filteredTutorings.filter((tutoring) => tutoringScopeIds.has(tutoring.id));
+  const tutoringPageSize = 6;
+  const tutoringPageCount = Math.max(1, Math.ceil(scopedTutorings.length / tutoringPageSize));
+  const currentTutoringPage = Math.min(tutoringPage, tutoringPageCount);
+  const visibleTutorings = scopedTutorings.slice(
+    (currentTutoringPage - 1) * tutoringPageSize,
+    currentTutoringPage * tutoringPageSize
+  );
 
   // Filtered Users
   const filteredUsers = dashUsers.filter((u) => {
@@ -282,7 +351,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setApprovalError(null);
     setApproving(true);
 
-    const res = await ApiClient.approveTutoring(approvingTutoring.id, assignedSpace, currentUser, assignedBlock);
+    const res = await ApiClient.approveTutoring(
+      approvingTutoring.id,
+      assignedSpace,
+      currentUser,
+      assignedBlock
+    );
     setApproving(false);
 
     if (res.success) {
@@ -324,6 +398,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const openStudentEditor = (student: User) => {
+    setEditingStudent(student);
+    setStudentDraft({
+      fullName: student.fullName,
+      email: student.email,
+      account: student.account,
+      careerId: student.careerId || '',
+      semester: String(student.semester || 0),
+    });
+    setEditStudentError(null);
+  };
+
+  const handleUpdateStudent = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingStudent) return;
+    setEditStudentLoading(true);
+    setEditStudentError(null);
+    const result = await ApiClient.updateUserProfile(
+      editingStudent.id,
+      {
+        fullName: studentDraft.fullName,
+        email: studentDraft.email,
+        account: studentDraft.account,
+        careerId: studentDraft.careerId,
+        semester: Number(studentDraft.semester),
+      },
+      currentUser
+    );
+    setEditStudentLoading(false);
+    if (!result.success || !result.data) {
+      setEditStudentError(result.error?.message || 'No fue posible guardar los cambios.');
+      return;
+    }
+    setEditStudentSuccess(`Datos de ${result.data.fullName} actualizados correctamente.`);
+    setEditingStudent(null);
+    onRefresh();
+    window.setTimeout(() => setEditStudentSuccess(null), 4000);
+  };
+
   // Delete User
   const handleDeleteUser = async () => {
     if (!deletingUser) return;
@@ -332,7 +445,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const res = await ApiClient.deleteUser(deletingUser.id, currentUser);
     setDeleteUserLoading(false);
     if (res.success) {
-      setDeleteUserSuccess(`El usuario "${deletingUser.fullName}" (@${deletingUser.username}) ha sido eliminado permanentemente.`);
+      setDeleteUserSuccess(
+        `El usuario "${deletingUser.fullName}" (@${deletingUser.username}) ha sido eliminado permanentemente.`
+      );
       setDeletingUser(null);
       onRefresh();
       setTimeout(() => setDeleteUserSuccess(null), 4000);
@@ -341,45 +456,133 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const adminNavItems: { id: typeof activeTab; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: 'overview', label: 'Resumen', icon: <LayoutDashboard aria-hidden="true" className="h-4 w-4" /> },
-    { id: 'subjects', label: 'Asignaturas', icon: <BookOpen aria-hidden="true" className="h-4 w-4" />, count: subjects.length },
-    { id: 'careers', label: 'Carreras', icon: <GraduationCap aria-hidden="true" className="h-4 w-4" />, count: careers.length },
-    { id: 'teachers', label: 'Docentes', icon: <Briefcase aria-hidden="true" className="h-4 w-4" />, count: users.filter((u) => u.role === UserRole.TEACHER).length },
-    { id: 'tutorings', label: 'Solicitudes pendientes', icon: <CheckCircle aria-hidden="true" className="h-4 w-4" />, count: tutorings.filter((t) => t.status === TutoringStatus.PENDING).length },
-    { id: 'users', label: 'Estudiantes', icon: <Users aria-hidden="true" className="h-4 w-4" />, count: users.filter((u) => u.role === UserRole.STUDENT).length },
-    { id: 'binnacle', label: 'Auditoría del sistema', icon: <FileText aria-hidden="true" className="h-4 w-4" /> },
+  const adminNavItems: {
+    id: typeof activeTab;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+  }[] = [
+    {
+      id: 'overview',
+      label: 'Resumen',
+      icon: <LayoutDashboard aria-hidden="true" className="h-4 w-4" />,
+    },
+    {
+      id: 'subjects',
+      label: 'Asignaturas',
+      icon: <BookOpen aria-hidden="true" className="h-4 w-4" />,
+      count: subjects.length,
+    },
+    {
+      id: 'careers',
+      label: 'Carreras',
+      icon: <GraduationCap aria-hidden="true" className="h-4 w-4" />,
+      count: careers.length,
+    },
+    {
+      id: 'teachers',
+      label: 'Docentes',
+      icon: <Briefcase aria-hidden="true" className="h-4 w-4" />,
+      count: users.filter((u) => u.role === UserRole.TEACHER).length,
+    },
+    {
+      id: 'tutorings',
+      label: 'Solicitudes pendientes',
+      icon: <CheckCircle aria-hidden="true" className="h-4 w-4" />,
+      count: tutorings.filter((t) => t.status === TutoringStatus.PENDING).length,
+    },
+    {
+      id: 'users',
+      label: 'Estudiantes',
+      icon: <Users aria-hidden="true" className="h-4 w-4" />,
+      count: users.filter((u) => u.role === UserRole.STUDENT).length,
+    },
+    {
+      id: 'binnacle',
+      label: 'Auditoría del sistema',
+      icon: <FileText aria-hidden="true" className="h-4 w-4" />,
+    },
   ];
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="dashboard-shell">
       <div className="space-y-3">
-        <DashboardTopNavigation ariaLabel="Navegación de administración" activeId={activeTab} groups={[
-          { label: 'Inicio', items: [adminNavItems[0]].map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })) },
-          { label: 'Académico', items: adminNavItems.filter((item) => ['subjects', 'careers'].includes(item.id)).map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })) },
-          { label: 'Tutorías', items: adminNavItems.filter((item) => item.id === 'tutorings').map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })) },
-          { label: 'Usuarios', items: adminNavItems.filter((item) => ['teachers', 'users'].includes(item.id)).map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })) },
-          { label: 'Sistema', items: adminNavItems.filter((item) => item.id === 'binnacle').map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })) },
-        ]} />
-        <ContextualHelp role="admin" activeSectionId={activeTab} onNavigate={(section) => setActiveTab(section as typeof activeTab)} />
+        <DashboardTopNavigation
+          ariaLabel="Navegación de administración"
+          activeId={activeTab}
+          groups={[
+            {
+              label: 'Inicio',
+              items: [adminNavItems[0]].map((item) => ({
+                ...item,
+                onSelect: () => setActiveTab(item.id),
+              })),
+            },
+            {
+              label: 'Académico',
+              items: adminNavItems
+                .filter((item) => ['subjects', 'careers'].includes(item.id))
+                .map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })),
+            },
+            {
+              label: 'Tutorías',
+              items: adminNavItems
+                .filter((item) => item.id === 'tutorings')
+                .map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })),
+            },
+            {
+              label: 'Usuarios',
+              items: adminNavItems
+                .filter((item) => ['teachers', 'users'].includes(item.id))
+                .map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })),
+            },
+            {
+              label: 'Sistema',
+              items: adminNavItems
+                .filter((item) => item.id === 'binnacle')
+                .map((item) => ({ ...item, onSelect: () => setActiveTab(item.id) })),
+            },
+          ]}
+        />
+        <ContextualHelp
+          role="admin"
+          activeSectionId={activeTab}
+          onNavigate={(section) => setActiveTab(section as typeof activeTab)}
+        />
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e2e6e2] bg-white p-3">
           <div className="flex min-w-0 items-center gap-3">
             <UserAvatar user={currentUser} size="sm" className="shrink-0 border border-stone-200" />
-            <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-700">Administrador · Panel FET</p><h1 className="truncate text-sm font-semibold text-slate-900" title={currentUser.fullName}>{currentUser.fullName}</h1></div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-700">
+                Administrador · Panel FET
+              </p>
+              <h1
+                className="truncate text-sm font-semibold text-slate-900"
+                title={currentUser.fullName}
+              >
+                {currentUser.fullName}
+              </h1>
+            </div>
           </div>
-          <button type="button" onClick={onRefresh} aria-label="Actualizar datos del panel" title="Actualizar datos" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition-colors hover:bg-stone-50 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"><RefreshCw aria-hidden="true" className="h-4 w-4" /></button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            aria-label="Actualizar datos del panel"
+            title="Actualizar datos"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition-colors hover:bg-stone-50 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          >
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
       {/* Main Content Area */}
-      <div className="min-w-0 space-y-4">
+      <div
+        className={`dashboard-content ${['overview', 'tutorings', 'subjects', 'careers', 'teachers', 'users', 'binnacle'].includes(activeTab) ? 'mx-auto w-full max-w-[90rem]' : ''}`}
+      >
         {/* TAB: CARRERAS */}
         {activeTab === 'careers' && (
-          <AdminCareersTab
-            currentUser={currentUser}
-            careers={careers}
-            onRefresh={onRefresh}
-          />
+          <AdminCareersTab currentUser={currentUser} careers={careers} onRefresh={onRefresh} />
         )}
 
         {/* TAB: ASIGNATURAS */}
@@ -406,1164 +609,1925 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 1: OVERVIEW & CHARTS */}
-        {activeTab === 'overview' && (() => {
-          // Fallback or enriched stats from real-time props (filtered por carrera/semestre)
-          const filterActive = dashCareerFilter !== 'all' || dashSemesterFilter !== 'all';
-          const totalTuts = dashTutoringsFiltered.length;
-          const pendingTuts = dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.PENDING).length;
-          const approvedTuts = dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.APPROVED).length;
-          const inProgTuts = dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.IN_PROGRESS).length;
-          const completedTuts = dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.COMPLETED).length;
-          const cancelledTuts = dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.CANCELLED).length;
+        {activeTab === 'overview' &&
+          (() => {
+            // Fallback or enriched stats from real-time props (filtered por carrera/semestre)
+            const filterActive = dashCareerFilter !== 'all' || dashSemesterFilter !== 'all';
+            const totalTuts = dashTutoringsFiltered.length;
+            const pendingTuts = dashTutoringsFiltered.filter(
+              (t) => t.status === TutoringStatus.PENDING
+            ).length;
+            const approvedTuts = dashTutoringsFiltered.filter(
+              (t) => t.status === TutoringStatus.APPROVED
+            ).length;
+            const inProgTuts = dashTutoringsFiltered.filter(
+              (t) => t.status === TutoringStatus.IN_PROGRESS
+            ).length;
+            const completedTuts = dashTutoringsFiltered.filter(
+              (t) => t.status === TutoringStatus.COMPLETED
+            ).length;
+            const cancelledTuts = dashTutoringsFiltered.filter(
+              (t) => t.status === TutoringStatus.CANCELLED
+            ).length;
 
-          const ratedList = dashTutoringsFiltered.filter((t) => t.score > 0);
-          const realAvgScore =
-            ratedList.length > 0
-              ? Number((ratedList.reduce((acc, t) => acc + t.score, 0) / ratedList.length).toFixed(1))
-              : 5.0;
-          const avgScore =
-            !filterActive && analytics?.averageRating != null ? analytics.averageRating : realAvgScore;
+            const compRate =
+              !filterActive && analytics?.completionRate != null
+                ? analytics.completionRate
+                : totalTuts > 0
+                  ? Math.round((completedTuts / totalTuts) * 100)
+                  : 0;
 
-          const compRate =
-            !filterActive && analytics?.completionRate != null
-              ? analytics.completionRate
-              : totalTuts > 0 ? Math.round((completedTuts / totalTuts) * 100) : 0;
+            const attRate =
+              !filterActive && analytics?.attendanceRate != null ? analytics.attendanceRate : 95;
 
-          const attRate = !filterActive && analytics?.attendanceRate != null ? analytics.attendanceRate : 95;
+            const presencialCount = dashTutoringsFiltered.filter(
+              (t) => t.modality === TutoringModality.PRESENCIAL
+            ).length;
+            const virtualCount = dashTutoringsFiltered.filter(
+              (t) => t.modality === TutoringModality.VIRTUAL
+            ).length;
 
-          const presencialCount = dashTutoringsFiltered.filter((t) => t.modality === TutoringModality.PRESENCIAL).length;
-          const virtualCount = dashTutoringsFiltered.filter((t) => t.modality === TutoringModality.VIRTUAL).length;
+            const modalityData =
+              !filterActive && analytics?.modalityDistribution
+                ? analytics.modalityDistribution
+                : [
+                    {
+                      name: 'Presencial',
+                      count: presencialCount,
+                      percentage:
+                        totalTuts > 0 ? Math.round((presencialCount / totalTuts) * 100) : 0,
+                      color: '#11770e',
+                    },
+                    {
+                      name: 'Virtual',
+                      count: virtualCount,
+                      percentage: totalTuts > 0 ? Math.round((virtualCount / totalTuts) * 100) : 0,
+                      color: '#2563eb',
+                    },
+                  ];
 
-          const modalityData = !filterActive && analytics?.modalityDistribution ? analytics.modalityDistribution : [
-            {
-              name: 'Presencial',
-              count: presencialCount,
-              percentage: totalTuts > 0 ? Math.round((presencialCount / totalTuts) * 100) : 0,
-              color: '#11770e'
-            },
-            {
-              name: 'Virtual',
-              count: virtualCount,
-              percentage: totalTuts > 0 ? Math.round((virtualCount / totalTuts) * 100) : 0,
-              color: '#2563eb'
-            }
-          ];
+            const statusData =
+              !filterActive && analytics?.statusDistribution
+                ? analytics.statusDistribution
+                : [
+                    { name: 'Pendientes', count: pendingTuts, color: '#D97706' },
+                    { name: 'Aprobadas', count: approvedTuts, color: '#2E9E34' },
+                    { name: 'En Proceso', count: inProgTuts, color: '#0284C7' },
+                    { name: 'Finalizadas', count: completedTuts, color: '#11770e' },
+                    { name: 'Canceladas', count: cancelledTuts, color: '#BE123C' },
+                  ];
 
-          const statusData = !filterActive && analytics?.statusDistribution ? analytics.statusDistribution : [
-            { name: 'Pendientes', count: pendingTuts, color: '#D97706' },
-            { name: 'Aprobadas', count: approvedTuts, color: '#2E9E34' },
-            { name: 'En Proceso', count: inProgTuts, color: '#0284C7' },
-            { name: 'Finalizadas', count: completedTuts, color: '#11770e' },
-            { name: 'Canceladas', count: cancelledTuts, color: '#BE123C' }
-          ];
+            const activeSubjects = dashSubjects.filter((s) => s.isActive);
+            const courseData = activeSubjects
+              .map((s) => {
+                const count = dashTutoringsFiltered.filter(
+                  (t) =>
+                    t.subjectCourseId === s.id ||
+                    (t.subjectCourseName &&
+                      t.subjectCourseName.trim().toLowerCase() === s.name.trim().toLowerCase())
+                ).length;
+                const careerObj = careers.find((c) => c.id === s.careerId);
+                return {
+                  id: s.id,
+                  subject: s.name.length > 20 ? s.name.substring(0, 18) + '…' : s.name,
+                  fullName: s.name,
+                  semester: s.semester,
+                  careerName: careerObj?.name || '',
+                  careerCode: careerObj?.codePrefix || '',
+                  count,
+                };
+              })
+              .sort((a, b) => b.count - a.count);
 
-          const activeSubjects = dashSubjects.filter((s) => s.isActive);
-          const courseData = activeSubjects
-            .map((s) => {
-              const count = dashTutoringsFiltered.filter(
-                (t) =>
-                  t.subjectCourseId === s.id ||
-                  (t.subjectCourseName && t.subjectCourseName.trim().toLowerCase() === s.name.trim().toLowerCase())
-              ).length;
-              const careerObj = careers.find((c) => c.id === s.careerId);
+            const totalDemandRequests = courseData.reduce((acc, c) => acc + c.count, 0);
+            const subjectsWithDemandCount = courseData.filter((c) => c.count > 0).length;
+            const maxSubjectCount =
+              courseData.length > 0 ? Math.max(...courseData.map((c) => c.count), 1) : 1;
+            const avgDemandPerSubject =
+              activeSubjects.length > 0
+                ? (totalDemandRequests / activeSubjects.length).toFixed(1)
+                : '0';
+
+            const rawTeacherWorkload =
+              !filterActive && analytics?.teacherWorkload
+                ? analytics.teacherWorkload
+                : dashUsers
+                    .filter((u) => u.role === UserRole.TEACHER)
+                    .map((t) => ({
+                      name: t.fullName,
+                      total: dashTutoringsFiltered.filter((tut) => tut.teacherId === t.id).length,
+                      completed: dashTutoringsFiltered.filter(
+                        (tut) => tut.teacherId === t.id && tut.status === TutoringStatus.COMPLETED
+                      ).length,
+                    }));
+
+            const groupedTeacherWorkload = new Map<
+              string,
+              { name: string; total: number; completed: number }
+            >();
+            rawTeacherWorkload.forEach((teacher) => {
+              const normalizedName = teacher.name
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .trim()
+                .replace(/\s+/g, ' ')
+                .toLocaleLowerCase('es');
+              const existing = groupedTeacherWorkload.get(normalizedName);
+              if (!existing) {
+                groupedTeacherWorkload.set(normalizedName, { ...teacher });
+                return;
+              }
+
+              existing.total += teacher.total;
+              existing.completed += teacher.completed;
+            });
+            const teacherWorkload = Array.from(groupedTeacherWorkload.values())
+              .sort((a, b) => b.total - a.total)
+              .slice(0, 5);
+
+            const topSubject =
+              courseData.length > 0 && courseData[0].count > 0 ? courseData[0] : null;
+
+            // Weekly schedule calculation based on weekOffset
+            const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+            const now = new Date();
+            const currentDay = now.getDay();
+            const mondayDiff =
+              now.getDate() - currentDay + (currentDay === 0 ? -6 : 1) + weekOffset * 7;
+            const mondayDate = new Date(now.getFullYear(), now.getMonth(), mondayDiff);
+            const weekDays = Array.from({ length: 6 }, (_, i) => {
+              const d = new Date(mondayDate);
+              d.setDate(mondayDate.getDate() + i);
+              const dateStr = d.toISOString().split('T')[0];
+              const dayTutorings = dashTutoringsFiltered.filter(
+                (t) => t.reservDate === dateStr && t.status !== TutoringStatus.CANCELLED
+              );
               return {
-                id: s.id,
-                subject: s.name.length > 20 ? s.name.substring(0, 18) + '…' : s.name,
-                fullName: s.name,
-                semester: s.semester,
-                careerName: careerObj?.name || '',
-                careerCode: careerObj?.codePrefix || '',
-                count
+                dayName: dayNames[i],
+                date: d,
+                dateStr,
+                dayNumber: d.getDate(),
+                monthName: d.toLocaleDateString('es-CO', { month: 'short' }),
+                tutorings: dayTutorings,
               };
-            })
-            .sort((a, b) => b.count - a.count);
+            });
+            const weekRangeLabel = `${formatDateLabel(weekDays[0].date)} - ${formatDateLabel(weekDays[5].date)}`;
+            const weekTotalTutorings = weekDays.reduce((acc, d) => acc + d.tutorings.length, 0);
 
-          const totalDemandRequests = courseData.reduce((acc, c) => acc + c.count, 0);
-          const subjectsWithDemandCount = courseData.filter((c) => c.count > 0).length;
-          const maxSubjectCount = courseData.length > 0 ? Math.max(...courseData.map((c) => c.count), 1) : 1;
-          const avgDemandPerSubject = activeSubjects.length > 0 ? (totalDemandRequests / activeSubjects.length).toFixed(1) : '0';
+            // Upcoming tutorings for events tab
+            const todayIso = new Date().toISOString().split('T')[0];
+            const upcomingTutorings = dashTutoringsFiltered
+              .filter((t) => t.status !== TutoringStatus.CANCELLED)
+              .sort((a, b) => (a.reservDate || '').localeCompare(b.reservDate || ''));
 
-          const ratingData = !filterActive && analytics?.ratingDistribution ? analytics.ratingDistribution : [
-            { stars: '5 Estrellas', count: dashTutoringsFiltered.filter((t) => t.score >= 5).length, color: '#11770e' },
-            { stars: '4 Estrellas', count: dashTutoringsFiltered.filter((t) => t.score === 4).length, color: '#0284C7' },
-            { stars: '3 Estrellas', count: dashTutoringsFiltered.filter((t) => t.score === 3).length, color: '#D97706' },
-            { stars: '2 Estrellas', count: dashTutoringsFiltered.filter((t) => t.score === 2).length, color: '#EA580C' },
-            { stars: '1 Estrella', count: dashTutoringsFiltered.filter((t) => t.score === 1).length, color: '#BE123C' }
-          ];
+            return (
+              <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-200 min-w-0">
+                <header className="flex flex-col gap-4 rounded-xl border border-stone-200 bg-white px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div>
+                    <p className="text-xs font-medium text-brand-700">Panel de administración</p>
+                    <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">
+                      Métricas académicas
+                    </h2>
+                    <p className="mt-1 text-sm text-stone-500">
+                      Resumen de solicitudes, actividad y resultados institucionales.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-200 px-3 text-xs font-medium text-stone-600">
+                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brand-600" />{' '}
+                      Sistema activo
+                    </span>
+                    <button
+                      onClick={onRefresh}
+                      className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                      title="Actualizar datos desde la base de datos"
+                    >
+                      <RefreshCw className="h-4 w-4" aria-hidden="true" /> Actualizar
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('tutorings')}
+                      className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                    >
+                      {pendingTuts > 0
+                        ? `Revisar ${pendingTuts} ${pendingTuts === 1 ? 'pendiente' : 'pendientes'}`
+                        : 'Ver solicitudes'}{' '}
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </header>
 
-          const teacherWorkload = !filterActive && analytics?.teacherWorkload
-            ? analytics.teacherWorkload
-            : dashUsers
-                .filter((u) => u.role === UserRole.TEACHER)
-                .map((t) => ({
-                  name: t.fullName,
-                  total: dashTutoringsFiltered.filter((tut) => tut.teacherId === t.id).length,
-                  completed: dashTutoringsFiltered.filter((tut) => tut.teacherId === t.id && tut.status === TutoringStatus.COMPLETED).length,
-                  avgRating: 5.0
-                }))
-                .sort((a, b) => b.total - a.total)
-                .slice(0, 5);
-
-          const topSubject = courseData.length > 0 && courseData[0].count > 0
-            ? courseData[0]
-            : null;
-
-          // Weekly schedule calculation based on weekOffset
-          const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-          const now = new Date();
-          const currentDay = now.getDay();
-          const mondayDiff = now.getDate() - currentDay + (currentDay === 0 ? -6 : 1) + weekOffset * 7;
-          const mondayDate = new Date(now.getFullYear(), now.getMonth(), mondayDiff);
-          const weekDays = Array.from({ length: 6 }, (_, i) => {
-            const d = new Date(mondayDate);
-            d.setDate(mondayDate.getDate() + i);
-            const dateStr = d.toISOString().split('T')[0];
-            const dayTutorings = dashTutoringsFiltered.filter(
-              (t) => t.reservDate === dateStr && t.status !== TutoringStatus.CANCELLED
-            );
-            return {
-              dayName: dayNames[i],
-              date: d,
-              dateStr,
-              dayNumber: d.getDate(),
-              monthName: d.toLocaleDateString('es-CO', { month: 'short' }),
-              tutorings: dayTutorings
-            };
-          });
-          const weekRangeLabel = `${weekDays[0].dayNumber} ${weekDays[0].monthName} - ${weekDays[5].dayNumber} ${weekDays[5].monthName}`;
-          const weekTotalTutorings = weekDays.reduce((acc, d) => acc + d.tutorings.length, 0);
-
-          // Upcoming tutorings for events tab
-          const todayIso = new Date().toISOString().split('T')[0];
-          const upcomingTutorings = dashTutoringsFiltered
-            .filter((t) => t.status !== TutoringStatus.CANCELLED)
-            .sort((a, b) => (a.reservDate || '').localeCompare(b.reservDate || ''));
-
-          return (
-            <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-200 min-w-0">
-              <header className="flex flex-col gap-4 rounded-xl border border-stone-200 bg-white px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                <div>
-                  <p className="text-xs font-medium text-brand-700">Panel de administración</p>
-                  <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">Métricas académicas</h2>
-                  <p className="mt-1 text-sm text-stone-500">Resumen de solicitudes, actividad y resultados institucionales.</p>
+                {/* Filtros globales en banda compacta rectangular (ruta-específicos van al contenido) */}
+                <div className="flex flex-col gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+                  <div className="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-700">
+                    <Filter className="h-4 w-4 text-brand-700" aria-hidden="true" />
+                    <span>Filtrar métricas</span>
+                  </div>
+                  <CareerSemesterFilter
+                    careers={careers}
+                    selectedCareer={selectedDashCareer}
+                    careerFilter={dashCareerFilter}
+                    semesterFilter={dashSemesterFilter}
+                    onCareerChange={setDashCareerFilter}
+                    onSemesterChange={setDashSemesterFilter}
+                  />
+                  {(dashCareerFilter !== 'all' || dashSemesterFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDashCareerFilter('all');
+                        setDashSemesterFilter('all');
+                      }}
+                      className="inline-flex h-9 items-center rounded-lg border border-stone-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:ml-auto"
+                    >
+                      Limpiar filtros
+                    </button>
+                  )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-200 px-3 text-xs font-medium text-stone-600">
-                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brand-600" /> Sistema activo
-                  </span>
-                  <button
-                    onClick={onRefresh}
-                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
-                    title="Actualizar datos desde la base de datos"
-                  >
-                    <RefreshCw className="h-4 w-4" aria-hidden="true" /> Actualizar
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('tutorings')}
-                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
-                  >
-                    {pendingTuts > 0 ? `Revisar ${pendingTuts} ${pendingTuts === 1 ? 'pendiente' : 'pendientes'}` : 'Ver solicitudes'} <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </header>
 
-              {/* Filtros globales en banda compacta rectangular (ruta-específicos van al contenido) */}
-              <div className="flex flex-col gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
-                <div className="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-700">
-                  <Filter className="h-4 w-4 text-brand-700" aria-hidden="true" />
-                  <span>Filtrar métricas</span>
-                </div>
-                <CareerSemesterFilter
-                  careers={careers}
-                  selectedCareer={selectedDashCareer}
-                  careerFilter={dashCareerFilter}
-                  semesterFilter={dashSemesterFilter}
-                  onCareerChange={setDashCareerFilter}
-                  onSemesterChange={setDashSemesterFilter}
-                />
-                {(dashCareerFilter !== 'all' || dashSemesterFilter !== 'all') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDashCareerFilter('all');
-                      setDashSemesterFilter('all');
-                    }}
-                    className="inline-flex h-9 items-center rounded-lg border border-stone-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:ml-auto"
-                  >
-                    Limpiar filtros
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" role="region" aria-label="Indicadores clave">
-                {[
-                  { title: 'Solicitudes', value: totalTuts, detail: `${pendingTuts + approvedTuts + inProgTuts} activas`, color: 'text-slate-900' },
-                  { title: 'Docentes tutores', value: dashUsers.filter((u) => u.role === UserRole.TEACHER).length, detail: 'Docentes habilitados', color: 'text-slate-900' },
-                  { title: 'Asistencia promedio', value: `${attRate}%`, detail: 'En tutorías finalizadas', color: 'text-brand-700' },
-                  { title: 'Tasa de éxito', value: `${compRate}%`, detail: `${completedTuts} tutorías concluidas`, color: 'text-brand-700' }
-                ].map((metric) => (
-                  <article key={metric.title} className="min-w-0 rounded-xl border border-stone-200 bg-white px-4 py-3.5">
-                    <h3 className="text-xs font-medium text-stone-500">{metric.title}</h3>
-                    <p className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${metric.color}`}>{metric.value}</p>
-                    <p className="mt-1 truncate text-xs text-stone-500" title={metric.detail}>{metric.detail}</p>
-                    {metric.title === 'Asistencia promedio' && (
-                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-stone-100" aria-label={`Asistencia ${attRate}%`} role="img">
-                        <span className="block h-full rounded-full bg-brand-600" style={{ width: `${attRate}%` }} />
-                      </div>
-                    )}
-                  </article>
-                ))}
-              </div>
-
-              {/* 70/30 Split Layout */}
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
-                {/* Left 70% Column */}
-                <div className="xl:col-span-8 space-y-4 sm:space-y-6 min-w-0">
-
-                  <section aria-labelledby="demand-by-subject-title" className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-                    <header className="flex flex-col gap-1 border-b border-stone-200 px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
-                      <div>
-                        <h3 id="demand-by-subject-title" className="text-sm font-semibold text-slate-900">Demanda por asignatura</h3>
-                        <p className="mt-0.5 text-xs text-stone-500">Solicitudes recibidas según las asignaturas activas.</p>
-                      </div>
-                      <span className="text-xs font-medium text-stone-500">{totalDemandRequests} solicitudes</span>
-                    </header>
-                    <div className="p-4 sm:p-5">
-                      <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                        <div className="rounded-lg bg-stone-50 px-3 py-2.5"><dt className="text-[11px] text-stone-500">Mayor demanda</dt><dd className="mt-1 truncate text-xs font-semibold text-slate-800" title={topSubject?.fullName}>{topSubject?.fullName || 'Sin solicitudes'}</dd>{topSubject && <dd className="mt-0.5 text-[11px] text-brand-700">{topSubject.count} {topSubject.count === 1 ? 'solicitud' : 'solicitudes'}</dd>}</div>
-                        <div className="rounded-lg bg-stone-50 px-3 py-2.5"><dt className="text-[11px] text-stone-500">Asignaturas con demanda</dt><dd className="mt-1 text-xs font-semibold text-slate-800">{subjectsWithDemandCount} de {activeSubjects.length}</dd><dd className="mt-0.5 text-[11px] text-stone-500">{activeSubjects.length > 0 ? Math.round((subjectsWithDemandCount / activeSubjects.length) * 100) : 0}% de las activas</dd></div>
-                        <div className="rounded-lg bg-stone-50 px-3 py-2.5"><dt className="text-[11px] text-stone-500">Promedio por asignatura</dt><dd className="mt-1 text-xs font-semibold text-slate-800">{avgDemandPerSubject} tutorías</dd><dd className="mt-0.5 text-[11px] text-stone-500">En el periodo filtrado</dd></div>
-                      </dl>
-                      {courseData.length === 0 ? (
-                        <div className="mt-4 rounded-lg border border-dashed border-stone-200 px-4 py-8 text-center">
-                          <BookOpen aria-hidden="true" className="mx-auto h-5 w-5 text-stone-300" />
-                          <p className="mt-2 text-xs font-medium text-slate-700">No hay asignaturas activas para este filtro</p>
+                <div
+                  className="grid grid-cols-2 gap-3 xl:grid-cols-4"
+                  role="region"
+                  aria-label="Indicadores clave"
+                >
+                  {[
+                    {
+                      title: 'Solicitudes',
+                      value: totalTuts,
+                      detail: `${pendingTuts + approvedTuts + inProgTuts} activas`,
+                      color: 'text-slate-900',
+                    },
+                    {
+                      title: 'Docentes tutores',
+                      value: dashUsers.filter((u) => u.role === UserRole.TEACHER).length,
+                      detail: 'Docentes habilitados',
+                      color: 'text-slate-900',
+                    },
+                    {
+                      title: 'Asistencia promedio',
+                      value: `${attRate}%`,
+                      detail: 'En tutorías finalizadas',
+                      color: 'text-brand-700',
+                    },
+                    {
+                      title: 'Tasa de éxito',
+                      value: `${compRate}%`,
+                      detail: `${completedTuts} tutorías concluidas`,
+                      color: 'text-brand-700',
+                    },
+                  ].map((metric) => (
+                    <article
+                      key={metric.title}
+                      className="min-w-0 rounded-xl border border-stone-200 bg-white px-4 py-3.5"
+                    >
+                      <h3 className="text-xs font-medium text-stone-500">{metric.title}</h3>
+                      <p
+                        className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${metric.color}`}
+                      >
+                        {metric.value}
+                      </p>
+                      <p className="mt-1 truncate text-xs text-stone-500" title={metric.detail}>
+                        {metric.detail}
+                      </p>
+                      {metric.title === 'Asistencia promedio' && (
+                        <div
+                          className="mt-3 h-1.5 overflow-hidden rounded-full bg-stone-100"
+                          aria-label={`Asistencia ${attRate}%`}
+                          role="img"
+                        >
+                          <span
+                            className="block h-full rounded-full bg-brand-600"
+                            style={{ width: `${attRate}%` }}
+                          />
                         </div>
-                      ) : (
-                        <ol className="mt-4 max-h-80 divide-y divide-stone-100 overflow-y-auto" aria-label="Asignaturas ordenadas por demanda">
-                          {courseData.map((item, index) => {
-                            const demandPercent = Math.round((item.count / maxSubjectCount) * 100);
-                            return (
-                              <li key={item.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-[10px] font-semibold tabular-nums text-stone-600">{index + 1}</span>
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                      <p className="truncate text-xs font-medium text-slate-800" title={item.fullName}>{item.fullName}</p>
-                                      <p className="mt-0.5 truncate text-[10px] text-stone-500">{[item.careerName, item.semester ? `Semestre ${item.semester}` : ''].filter(Boolean).join(' · ') || 'Sin programa asociado'}</p>
-                                    </div>
-                                    <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-700">{item.count}</span>
-                                  </div>
-                                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-stone-100" aria-hidden="true"><span className="block h-full rounded-full bg-brand-600" style={{ width: `${item.count > 0 ? Math.max(demandPercent, 4) : 0}%` }} /></div>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ol>
                       )}
-                    </div>
-                  </section>
+                    </article>
+                  ))}
+                </div>
 
-                  <section aria-labelledby="tutoring-status-title" className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-                    <header className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-4 sm:px-5">
-                      <div>
-                        <h3 id="tutoring-status-title" className="text-sm font-semibold text-slate-900">Solicitudes por estado</h3>
-                        <p className="mt-0.5 text-xs text-stone-500">Distribución del ciclo de tutoría.</p>
-                      </div>
-                      <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-medium tabular-nums text-stone-600">{totalTuts} total</span>
-                    </header>
-                    <dl className="space-y-4 p-4 sm:p-5">
-                      {statusData.map((status) => {
-                        const percent = totalTuts > 0 ? Math.round((status.count / totalTuts) * 100) : 0;
-                        return (
-                          <div key={status.name}>
-                            <div className="flex items-center justify-between gap-3 text-xs">
-                              <dt className="flex min-w-0 items-center gap-2 font-medium text-slate-700"><span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: status.color }} />{status.name}</dt>
-                              <dd className="shrink-0 tabular-nums text-stone-500"><span className="font-semibold text-slate-800">{status.count}</span><span className="ml-2">{percent}%</span></dd>
-                            </div>
-                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-stone-100" aria-hidden="true"><span className="block h-full rounded-full" style={{ width: `${percent}%`, backgroundColor: status.color }} /></div>
-                          </div>
-                        );
-                      })}
-                      {statusData.length === 0 && <p className="text-xs text-stone-500">No hay estados para mostrar.</p>}
-                    </dl>
-                  </section>
-
-                  <section aria-labelledby="career-semester-summary-title" className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-                    <header className="flex flex-col gap-1 border-b border-stone-200 px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
-                      <div>
-                        <h3 id="career-semester-summary-title" className="text-sm font-semibold text-slate-900">Resumen por carrera y semestre</h3>
-                        <p className="mt-0.5 text-xs text-stone-500">Asignaturas, estudiantes y tutorías del filtro actual.</p>
-                      </div>
-                      <span className="text-xs text-stone-500">{dashCareerFilter !== 'all' ? selectedDashCareer?.name || 'Carrera seleccionada' : 'Todas las carreras'}</span>
-                    </header>
-                    <div className="max-h-[26rem] space-y-3 overflow-y-auto p-3 sm:p-4">
-                      {careers.map((career) => {
-                        if (dashCareerFilter !== 'all' && career.id !== dashCareerFilter) return null;
-                        const semesterRows = dashPerSemesterRows.filter((row) => row.careerId === career.id && (dashSemesterFilter === 'all' || row.sem === Number(dashSemesterFilter)));
-                        if (semesterRows.length === 0) return null;
-                        const totals = semesterRows.reduce((sum, row) => ({ subjectCount: sum.subjectCount + row.subjectCount, studentCount: sum.studentCount + row.studentCount, tutoringCount: sum.tutoringCount + row.tutoringCount }), { subjectCount: 0, studentCount: 0, tutoringCount: 0 });
-                        return (
-                          <section key={career.id} aria-label={`Resumen de ${career.name}`} className="overflow-hidden rounded-lg border border-stone-200">
-                            <header className="flex flex-col gap-2 bg-stone-50/70 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div className="min-w-0"><h4 className="truncate text-xs font-semibold text-slate-800" title={career.name}>{career.name}</h4><p className="mt-0.5 text-[10px] text-stone-500">{career.codePrefix} · {semesterRows.length} {semesterRows.length === 1 ? 'semestre' : 'semestres'}</p></div>
-                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-stone-500"><span><strong className="font-semibold text-slate-800">{totals.subjectCount}</strong> asignaturas</span><span><strong className="font-semibold text-slate-800">{totals.studentCount}</strong> estudiantes</span><span><strong className="font-semibold text-brand-700">{totals.tutoringCount}</strong> tutorías</span></div>
-                            </header>
-                            <ul className="divide-y divide-stone-100">
-                              {semesterRows.map((row) => (
-                                <li key={`${career.id}-${row.sem}`} className="grid grid-cols-[minmax(0,1fr)_repeat(3,auto)] items-center gap-3 px-3.5 py-2.5 text-xs">
-                                  <span className="font-medium text-slate-700">Semestre {row.sem}</span>
-                                  <span className="text-right tabular-nums text-stone-500"><strong className="font-medium text-slate-800">{row.subjectCount}</strong><span className="hidden sm:inline"> asignaturas</span></span>
-                                  <span className="text-right tabular-nums text-stone-500"><strong className="font-medium text-slate-800">{row.studentCount}</strong><span className="hidden sm:inline"> estudiantes</span></span>
-                                  <span className="text-right tabular-nums text-stone-500"><strong className="font-medium text-brand-700">{row.tutoringCount}</strong><span className="hidden sm:inline"> tutorías</span></span>
-                                </li>
-                              ))}
-                            </ul>
-                          </section>
-                        );
-                      })}
-                    </div>
-                  </section>                </div>
-
-                {/* Right 30% Column */}
-                <div className="xl:col-span-4 space-y-6">
-                  {/* Horario y Eventos Timeline */}
-                  {/* Horario y Eventos Timeline */}
-                  <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-3.5">
-                    {/* Mode Selector Tabs (Full Width Grid) */}
-                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
-                      <button
-                        type="button"
-                        onClick={() => setScheduleTab('schedule')}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                          scheduleTab === 'schedule'
-                            ? 'bg-white text-brand-700 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <Calendar aria-hidden="true" className="w-3.5 h-3.5" />
-                        <span>Horario</span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-brand-50 text-brand-700 font-black">
-                          {weekTotalTutorings}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setScheduleTab('events')}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                          scheduleTab === 'events'
-                            ? 'bg-white text-brand-700 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <CalendarCheck aria-hidden="true" className="w-3.5 h-3.5" />
-                        <span>Eventos</span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700 font-black">
-                          {upcomingTutorings.length}
-                        </span>
-                      </button>
-                    </div>
-
-                    {/* VISTA 1: HORARIO SEMANAL */}
-                    {scheduleTab === 'schedule' && (
-                      <div className="space-y-3">
-                        {/* Week Navigator Bar */}
-                        <div className="flex items-center justify-between pt-0.5">
-                          {/* Week Navigation Buttons */}
-                          <div className="flex items-center gap-1 bg-stone-50 p-0.5 rounded-lg border border-stone-200/80">
-                            <button
-                              type="button"
-                              onClick={() => setWeekOffset((prev) => prev - 1)}
-                              className="p-1 rounded-md hover:bg-white hover:text-brand-700 text-slate-600 cursor-pointer transition-colors"
-                              title="Semana anterior"
-                            >
-                              <ChevronLeft aria-hidden="true" className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setWeekOffset(0);
-                                setSelectedScheduleDay('all');
-                              }}
-                              className={`px-2.5 py-0.5 text-[11px] rounded-md font-bold cursor-pointer transition-colors ${
-                                weekOffset === 0
-                                  ? 'bg-brand-600 text-white shadow-2xs'
-                                  : 'hover:bg-white text-slate-700'
-                              }`}
-                              title="Ir a semana actual"
-                            >
-                              Hoy
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setWeekOffset((prev) => prev + 1)}
-                              className="p-1 rounded-md hover:bg-white hover:text-brand-700 text-slate-600 cursor-pointer transition-colors"
-                              title="Semana siguiente"
-                            >
-                              <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-
-                          {/* Week Range Label */}
-                          <div className="text-right leading-tight">
-                            <span className="text-[11px] font-bold text-slate-800 uppercase tracking-tight block">
-                              {weekRangeLabel}
-                            </span>
-                            <span className="text-[10px] font-medium text-slate-400 block">
-                              {weekTotalTutorings} {weekTotalTutorings === 1 ? 'tutoría' : 'tutorías'} esta semana
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Interactive Day Filter Strip */}
-                        <div className="grid grid-cols-7 gap-1 bg-stone-50 p-1 rounded-xl border border-stone-200/80">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedScheduleDay('all')}
-                            className={`py-1 text-center rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
-                              selectedScheduleDay === 'all'
-                                ? 'bg-brand-600 text-white shadow-2xs'
-                                : 'text-slate-600 hover:bg-white'
-                            }`}
+                {/* 70/30 Split Layout */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
+                  {/* Left 70% Column */}
+                  <div className="xl:col-span-8 space-y-4 sm:space-y-6 min-w-0">
+                    <section
+                      aria-labelledby="demand-by-subject-title"
+                      className="overflow-hidden rounded-xl border border-stone-200 bg-white"
+                    >
+                      <header className="flex flex-col gap-1 border-b border-stone-200 px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
+                        <div>
+                          <h3
+                            id="demand-by-subject-title"
+                            className="text-sm font-semibold text-slate-900"
                           >
-                            Todos
-                          </button>
-                          {weekDays.map((d) => {
-                            const isSelected = selectedScheduleDay === d.dateStr;
-                            const isToday = todayIso === d.dateStr;
-                            const hasSessions = d.tutorings.length > 0;
-                            return (
-                              <button
-                                key={d.dateStr}
-                                type="button"
-                                onClick={() => setSelectedScheduleDay(isSelected ? 'all' : d.dateStr)}
-                                className={`py-1 text-center rounded-lg text-[10px] transition-colors relative cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-brand-600 text-white font-black shadow-2xs'
-                                    : isToday
-                                    ? 'bg-brand-50 text-brand-700 font-bold border border-brand-200'
-                                    : 'text-slate-600 hover:bg-white font-medium'
-                                }`}
-                              >
-                                <span className="block leading-none text-[9px] uppercase">{d.dayName}</span>
-                                <span className="block leading-tight font-bold text-xs mt-0.5">{d.dayNumber}</span>
-                                {hasSessions && !isSelected && (
-                                  <span className="w-1.5 h-1.5 rounded-full bg-brand-600 mx-auto mt-0.5 block" />
-                                )}
-                              </button>
-                            );
-                          })}
+                            Demanda por asignatura
+                          </h3>
+                          <p className="mt-0.5 text-xs text-stone-500">
+                            Solicitudes recibidas según las asignaturas activas.
+                          </p>
                         </div>
-
-                        {/* Day-by-Day Session Cards */}
-                        <div className="space-y-2.5 max-h-[440px] overflow-y-auto pr-0.5">
-                          {selectedScheduleDay === 'all' && weekTotalTutorings === 0 ? (
-                            <div className="py-8 px-4 text-center bg-stone-50 rounded-xl border border-dashed border-stone-200">
-                              <Calendar aria-hidden="true" className="w-7 h-7 text-stone-300 mx-auto mb-1.5" />
-                              <p className="text-xs font-semibold text-slate-700">
-                                Sin tutorías programadas esta semana
-                              </p>
-                              <p className="text-[11px] text-stone-400 mt-0.5">
-                                Usa los botones &lt; &gt; para navegar entre semanas.
-                              </p>
-                            </div>
-                          ) : (
-                            weekDays
-                              .filter((day) => {
-                                if (selectedScheduleDay !== 'all') return day.dateStr === selectedScheduleDay;
-                                return day.tutorings.length > 0;
-                              })
-                              .map((day) => {
-                                const isToday = todayIso === day.dateStr;
-                                return (
-                                  <div
-                                    key={day.dateStr}
-                                    className={`p-3 rounded-xl border transition-colors ${
-                                      isToday
-                                        ? 'bg-brand-50/40 border-brand-200'
-                                        : 'bg-stone-50 border-stone-200/80'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between mb-2">
-                                      <div className="flex items-center gap-2">
-                                        <span
-                                          className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center ${
-                                            isToday
-                                              ? 'bg-brand-600 text-white'
-                                              : 'bg-white text-slate-700 border border-slate-200'
-                                          }`}
-                                        >
-                                          {day.dayNumber}
-                                        </span>
-                                        <span className="text-xs font-bold text-slate-800">
-                                          {day.dayName}, {day.dayNumber} {day.monthName}
-                                        </span>
-                                        {isToday && (
-                                          <span className="text-[10px] bg-brand-600 text-white px-1.5 py-0.2 rounded font-bold">
-                                            Hoy
-                                          </span>
-                                        )}
-                                      </div>
-                                      <span className="text-[11px] font-semibold text-slate-400">
-                                        {day.tutorings.length}{' '}
-                                        {day.tutorings.length === 1 ? 'sesión' : 'sesiones'}
-                                      </span>
-                                    </div>
-
-                                    {day.tutorings.length === 0 ? (
-                                      <div className="text-[11px] text-slate-400 italic py-1 pl-8">
-                                        Sin sesiones programadas
-                                      </div>
-                                    ) : (
-                                      <div className="space-y-2 pl-1">
-                                        {day.tutorings.map((tut) => (
-                                          <div
-                                            key={tut.id}
-                                            onClick={() => setSelectedCalendarTutoring(tut)}
-                                            className="p-2.5 bg-white rounded-xl border border-stone-200 hover:border-brand-600 hover:shadow-2xs transition-[color,background-color,border-color,box-shadow] cursor-pointer text-xs space-y-1.5"
-                                          >
-                                            <div className="flex items-start justify-between gap-2">
-                                              <span className="font-bold text-slate-800 leading-tight">
-                                                {tut.subjectCourseName || tut.subject}
-                                              </span>
-                                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-brand-50 text-brand-700 border border-brand-200/60 shrink-0">
-                                                <Clock aria-hidden="true" className="w-3 h-3" />
-                                                {tut.reservTime || tut.scheduleLabel}
-                                              </span>
-                                            </div>
-
-                                            <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                                              <span className="truncate max-w-[140px] font-medium text-slate-700">
-                                                {tut.teacherName}
-                                              </span>
-                                              <span className="flex items-center gap-1 text-[10px] font-semibold text-stone-600">
-                                                {tut.modality === TutoringModality.PRESENCIAL ? (
-                                                  <>
-                                                    <MapPin aria-hidden="true" className="w-3 h-3 text-brand-700" />
-                                                    Presencial
-                                                  </>
-                                                ) : (
-                                                  <>
-                                                    <Video aria-hidden="true" className="w-3 h-3 text-info" />
-                                                    Virtual
-                                                  </>
-                                                )}
-                                              </span>
-                                            </div>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* VISTA 2: PRÓXIMOS EVENTOS Y CITAS */}
-                    {scheduleTab === 'events' && (
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-bold text-stone-500 uppercase tracking-wider">
-                            Agenda y Citas Confirmadas
-                          </span>
-                          <span className="font-semibold text-brand-700">
-                            {upcomingTutorings.length} en total
-                          </span>
-                        </div>
-
-                        {upcomingTutorings.length === 0 ? (
-                          <div className="py-10 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                            <CalendarCheck aria-hidden="true" className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                            <p className="text-xs font-semibold text-slate-600">
-                              No hay tutorías o eventos programados
-                            </p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
-                              Las solicitudes aprobadas aparecerán aquí cronológicamente.
+                        <span className="text-xs font-medium text-stone-500">
+                          {totalDemandRequests} solicitudes
+                        </span>
+                      </header>
+                      <div className="p-4 sm:p-5">
+                        <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                          <div className="rounded-lg bg-stone-50 px-3 py-2.5">
+                            <dt className="text-[11px] text-stone-500">Mayor demanda</dt>
+                            <dd
+                              className="mt-1 truncate text-xs font-semibold text-slate-800"
+                              title={topSubject?.fullName}
+                            >
+                              {topSubject?.fullName || 'Sin solicitudes'}
+                            </dd>
+                            {topSubject && (
+                              <dd className="mt-0.5 text-[11px] text-brand-700">
+                                {topSubject.count}{' '}
+                                {topSubject.count === 1 ? 'solicitud' : 'solicitudes'}
+                              </dd>
+                            )}
+                          </div>
+                          <div className="rounded-lg bg-stone-50 px-3 py-2.5">
+                            <dt className="text-[11px] text-stone-500">Asignaturas con demanda</dt>
+                            <dd className="mt-1 text-xs font-semibold text-slate-800">
+                              {subjectsWithDemandCount} de {activeSubjects.length}
+                            </dd>
+                            <dd className="mt-0.5 text-[11px] text-stone-500">
+                              {activeSubjects.length > 0
+                                ? Math.round(
+                                    (subjectsWithDemandCount / activeSubjects.length) * 100
+                                  )
+                                : 0}
+                              % de las activas
+                            </dd>
+                          </div>
+                          <div className="rounded-lg bg-stone-50 px-3 py-2.5">
+                            <dt className="text-[11px] text-stone-500">Promedio por asignatura</dt>
+                            <dd className="mt-1 text-xs font-semibold text-slate-800">
+                              {avgDemandPerSubject} tutorías
+                            </dd>
+                            <dd className="mt-0.5 text-[11px] text-stone-500">
+                              En el periodo filtrado
+                            </dd>
+                          </div>
+                        </dl>
+                        {courseData.length === 0 ? (
+                          <div className="mt-4 rounded-lg border border-dashed border-stone-200 px-4 py-8 text-center">
+                            <BookOpen
+                              aria-hidden="true"
+                              className="mx-auto h-5 w-5 text-stone-300"
+                            />
+                            <p className="mt-2 text-xs font-medium text-slate-700">
+                              No hay asignaturas activas para este filtro
                             </p>
                           </div>
                         ) : (
-                          <div className="space-y-2.5 max-h-[480px] overflow-y-auto pr-0.5">
-                            {upcomingTutorings.slice(0, 10).map((tut) => {
-                              const dt = formatTutoringDateTime(tut.reservDate, tut.scheduleLabel, tut.reservTime);
-                              const isToday = tut.reservDate === todayIso;
+                          <ol
+                            className="mt-4 max-h-80 divide-y divide-stone-100 overflow-y-auto"
+                            aria-label="Asignaturas ordenadas por demanda"
+                          >
+                            {courseData.map((item, index) => {
+                              const demandPercent = Math.round(
+                                (item.count / maxSubjectCount) * 100
+                              );
                               return (
-                                <div
-                                  key={tut.id}
-                                  onClick={() => setSelectedCalendarTutoring(tut)}
-                                  className="p-3 bg-white rounded-xl border border-stone-200 hover:border-brand-600 hover:shadow-2xs transition-[color,background-color,border-color,box-shadow] cursor-pointer text-xs space-y-2"
+                                <li
+                                  key={item.id}
+                                  className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                        isToday
-                                          ? 'bg-brand-600 text-white'
-                                          : 'bg-stone-100 text-stone-700'
-                                      }`}
+                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-[10px] font-semibold tabular-nums text-stone-600">
+                                    {index + 1}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="min-w-0">
+                                        <p
+                                          className="truncate text-xs font-medium text-slate-800"
+                                          title={item.fullName}
+                                        >
+                                          {item.fullName}
+                                        </p>
+                                        <p className="mt-0.5 truncate text-[10px] text-stone-500">
+                                          {[
+                                            item.careerName,
+                                            item.semester ? `Semestre ${item.semester}` : '',
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ') || 'Sin programa asociado'}
+                                        </p>
+                                      </div>
+                                      <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-700">
+                                        {item.count}
+                                      </span>
+                                    </div>
+                                    <div
+                                      className="mt-2 h-1.5 overflow-hidden rounded-full bg-stone-100"
+                                      aria-hidden="true"
                                     >
-                                      <Calendar aria-hidden="true" className="w-3 h-3" />
-                                      {isToday ? '¡Hoy!' : dt.formattedDate}
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-brand-50 text-brand-700 border border-brand-200/60">
-                                      <Clock aria-hidden="true" className="w-3 h-3" />
-                                      {dt.timeDisplay}
-                                    </span>
+                                      <span
+                                        className="block h-full rounded-full bg-brand-600"
+                                        style={{
+                                          width: `${item.count > 0 ? Math.max(demandPercent, 4) : 0}%`,
+                                        }}
+                                      />
+                                    </div>
                                   </div>
-
-                                  <div>
-                                    <h5 className="font-bold text-slate-900 leading-tight">
-                                      {tut.subjectCourseName || tut.subject}
-                                    </h5>
-                                    {tut.subject && tut.subjectCourseName && tut.subject !== tut.subjectCourseName && (
-                                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                        {tut.subject}
-                                      </p>
-                                    )}
-                                  </div>
-
-                                  <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1.5 border-t border-slate-100">
-                                    <span className="truncate max-w-[130px] text-slate-700">
-                                      {tut.teacherName}
-                                    </span>
-                                    <span className="flex items-center gap-1 text-[10px] font-semibold text-stone-600">
-                                      {tut.modality === TutoringModality.PRESENCIAL ? (
-                                        <>
-                                          <MapPin aria-hidden="true" className="w-3 h-3 text-brand-700" />
-                                          {tut.space || 'Presencial'}
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Video aria-hidden="true" className="w-3 h-3 text-info" />
-                                          Virtual
-                                        </>
-                                      )}
-                                    </span>
-                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        )}
+                      </div>
+                    </section>
+                    <section
+                      aria-labelledby="tutoring-status-title"
+                      className="overflow-hidden rounded-xl border border-stone-200 bg-white"
+                    >
+                      <header className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-4 sm:px-5">
+                        <div>
+                          <h3
+                            id="tutoring-status-title"
+                            className="text-sm font-semibold text-slate-900"
+                          >
+                            Solicitudes por estado
+                          </h3>
+                          <p className="mt-0.5 text-xs text-stone-500">
+                            Distribución del ciclo de tutoría.
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-medium tabular-nums text-stone-600">
+                          {totalTuts} total
+                        </span>
+                      </header>
+                      <dl className="space-y-4 p-4 sm:p-5">
+                        {statusData.map((status) => {
+                          const percent =
+                            totalTuts > 0 ? Math.round((status.count / totalTuts) * 100) : 0;
+                          return (
+                            <div key={status.name}>
+                              <div className="flex items-center justify-between gap-3 text-xs">
+                                <dt className="flex min-w-0 items-center gap-2 font-medium text-slate-700">
+                                  <span
+                                    className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: status.color }}
+                                  />
+                                  {status.name}
+                                </dt>
+                                <dd className="shrink-0 tabular-nums text-stone-500">
+                                  <span className="font-semibold text-slate-800">
+                                    {status.count}
+                                  </span>
+                                  <span className="ml-2">{percent}%</span>
+                                </dd>
+                              </div>
+                              <div
+                                className="mt-2 h-1.5 overflow-hidden rounded-full bg-stone-100"
+                                aria-hidden="true"
+                              >
+                                <span
+                                  className="block h-full rounded-full"
+                                  style={{ width: `${percent}%`, backgroundColor: status.color }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {statusData.length === 0 && (
+                          <p className="text-xs text-stone-500">No hay estados para mostrar.</p>
+                        )}
+                      </dl>
+                    </section>
+                    <section
+                      aria-labelledby="career-semester-summary-title"
+                      className="overflow-hidden rounded-xl border border-stone-200 bg-white"
+                    >
+                      <header className="flex flex-col gap-1 border-b border-stone-200 px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
+                        <div>
+                          <h3
+                            id="career-semester-summary-title"
+                            className="text-sm font-semibold text-slate-900"
+                          >
+                            Resumen por carrera y semestre
+                          </h3>
+                          <p className="mt-0.5 text-xs text-stone-500">
+                            Asignaturas, estudiantes y tutorías del filtro actual.
+                          </p>
+                        </div>
+                        <span className="text-xs text-stone-500">
+                          {dashCareerFilter !== 'all'
+                            ? selectedDashCareer?.name || 'Carrera seleccionada'
+                            : 'Todas las carreras'}
+                        </span>
+                      </header>
+                      <div className="max-h-[26rem] space-y-3 overflow-y-auto p-3 sm:p-4">
+                        {careers.map((career) => {
+                          if (dashCareerFilter !== 'all' && career.id !== dashCareerFilter)
+                            return null;
+                          const semesterRows = dashPerSemesterRows.filter(
+                            (row) =>
+                              row.careerId === career.id &&
+                              (dashSemesterFilter === 'all' ||
+                                row.sem === Number(dashSemesterFilter))
+                          );
+                          if (semesterRows.length === 0) return null;
+                          const totals = semesterRows.reduce(
+                            (sum, row) => ({
+                              subjectCount: sum.subjectCount + row.subjectCount,
+                              studentCount: sum.studentCount + row.studentCount,
+                              tutoringCount: sum.tutoringCount + row.tutoringCount,
+                            }),
+                            { subjectCount: 0, studentCount: 0, tutoringCount: 0 }
+                          );
+                          return (
+                            <section
+                              key={career.id}
+                              aria-label={`Resumen de ${career.name}`}
+                              className="overflow-hidden rounded-lg border border-stone-200"
+                            >
+                              <header className="flex flex-col gap-2 bg-stone-50/70 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="min-w-0">
+                                  <h4
+                                    className="truncate text-xs font-semibold text-slate-800"
+                                    title={career.name}
+                                  >
+                                    {career.name}
+                                  </h4>
+                                  <p className="mt-0.5 text-[10px] text-stone-500">
+                                    {career.codePrefix} · {semesterRows.length}{' '}
+                                    {semesterRows.length === 1 ? 'semestre' : 'semestres'}
+                                  </p>
                                 </div>
+                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-stone-500">
+                                  <span>
+                                    <strong className="font-semibold text-slate-800">
+                                      {totals.subjectCount}
+                                    </strong>{' '}
+                                    asignaturas
+                                  </span>
+                                  <span>
+                                    <strong className="font-semibold text-slate-800">
+                                      {totals.studentCount}
+                                    </strong>{' '}
+                                    estudiantes
+                                  </span>
+                                  <span>
+                                    <strong className="font-semibold text-brand-700">
+                                      {totals.tutoringCount}
+                                    </strong>{' '}
+                                    tutorías
+                                  </span>
+                                </div>
+                              </header>
+                              <ul className="divide-y divide-stone-100">
+                                {semesterRows.map((row) => (
+                                  <li
+                                    key={`${career.id}-${row.sem}`}
+                                    className="grid grid-cols-[minmax(0,1fr)_repeat(3,auto)] items-center gap-3 px-3.5 py-2.5 text-xs"
+                                  >
+                                    <span className="font-medium text-slate-700">
+                                      Semestre {row.sem}
+                                    </span>
+                                    <span className="text-right tabular-nums text-stone-500">
+                                      <strong className="font-medium text-slate-800">
+                                        {row.subjectCount}
+                                      </strong>
+                                      <span className="hidden sm:inline"> asignaturas</span>
+                                    </span>
+                                    <span className="text-right tabular-nums text-stone-500">
+                                      <strong className="font-medium text-slate-800">
+                                        {row.studentCount}
+                                      </strong>
+                                      <span className="hidden sm:inline"> estudiantes</span>
+                                    </span>
+                                    <span className="text-right tabular-nums text-stone-500">
+                                      <strong className="font-medium text-brand-700">
+                                        {row.tutoringCount}
+                                      </strong>
+                                      <span className="hidden sm:inline"> tutorías</span>
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                          );
+                        })}
+                      </div>
+                    </section>{' '}
+                  </div>
+
+                  {/* Right 30% Column */}
+                  <div className="xl:col-span-4 space-y-6">
+                    {/* Horario y Eventos Timeline */}
+                    {/* Horario y Eventos Timeline */}
+                    <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-3.5">
+                      {/* Mode Selector Tabs (Full Width Grid) */}
+                      <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+                        <button
+                          type="button"
+                          onClick={() => setScheduleTab('schedule')}
+                          className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            scheduleTab === 'schedule'
+                              ? 'bg-white text-brand-700 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Calendar aria-hidden="true" className="w-3.5 h-3.5" />
+                          <span>Horario</span>
+                          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-brand-50 text-brand-700 font-black">
+                            {weekTotalTutorings}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScheduleTab('events')}
+                          className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            scheduleTab === 'events'
+                              ? 'bg-white text-brand-700 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <CalendarCheck aria-hidden="true" className="w-3.5 h-3.5" />
+                          <span>Eventos</span>
+                          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700 font-black">
+                            {upcomingTutorings.length}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* VISTA 1: HORARIO SEMANAL */}
+                      {scheduleTab === 'schedule' && (
+                        <div className="space-y-3">
+                          {/* Week Navigator Bar */}
+                          <div className="flex items-center justify-between pt-0.5">
+                            {/* Week Navigation Buttons */}
+                            <div className="flex items-center gap-1 bg-stone-50 p-0.5 rounded-lg border border-stone-200/80">
+                              <button
+                                type="button"
+                                onClick={() => setWeekOffset((prev) => prev - 1)}
+                                className="p-1 rounded-md hover:bg-white hover:text-brand-700 text-slate-600 cursor-pointer transition-colors"
+                                title="Semana anterior"
+                              >
+                                <ChevronLeft aria-hidden="true" className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setWeekOffset(0);
+                                  setSelectedScheduleDay('all');
+                                }}
+                                className={`px-2.5 py-0.5 text-[11px] rounded-md font-bold cursor-pointer transition-colors ${
+                                  weekOffset === 0
+                                    ? 'bg-brand-600 text-white shadow-2xs'
+                                    : 'hover:bg-white text-slate-700'
+                                }`}
+                                title="Ir a semana actual"
+                              >
+                                Hoy
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setWeekOffset((prev) => prev + 1)}
+                                className="p-1 rounded-md hover:bg-white hover:text-brand-700 text-slate-600 cursor-pointer transition-colors"
+                                title="Semana siguiente"
+                              >
+                                <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            {/* Week Range Label */}
+                            <div className="text-right leading-tight">
+                              <span className="text-[11px] font-bold text-slate-800 uppercase tracking-tight block">
+                                {weekRangeLabel}
+                              </span>
+                              <span className="text-[10px] font-medium text-slate-400 block">
+                                {weekTotalTutorings}{' '}
+                                {weekTotalTutorings === 1 ? 'tutoría' : 'tutorías'} esta semana
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Interactive Day Filter Strip */}
+                          <div className="grid grid-cols-7 gap-1 bg-stone-50 p-1 rounded-xl border border-stone-200/80">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedScheduleDay('all')}
+                              className={`py-1 text-center rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                                selectedScheduleDay === 'all'
+                                  ? 'bg-brand-600 text-white shadow-2xs'
+                                  : 'text-slate-600 hover:bg-white'
+                              }`}
+                            >
+                              Todos
+                            </button>
+                            {weekDays.map((d) => {
+                              const isSelected = selectedScheduleDay === d.dateStr;
+                              const isToday = todayIso === d.dateStr;
+                              const hasSessions = d.tutorings.length > 0;
+                              return (
+                                <button
+                                  key={d.dateStr}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedScheduleDay(isSelected ? 'all' : d.dateStr)
+                                  }
+                                  className={`py-1 text-center rounded-lg text-[10px] transition-colors relative cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-brand-600 text-white font-black shadow-2xs'
+                                      : isToday
+                                        ? 'bg-brand-50 text-brand-700 font-bold border border-brand-200'
+                                        : 'text-slate-600 hover:bg-white font-medium'
+                                  }`}
+                                >
+                                  <span className="block leading-none text-[9px] uppercase">
+                                    {d.dayName}
+                                  </span>
+                                  <span className="block leading-tight font-bold text-xs mt-0.5">
+                                    {d.dayNumber}
+                                  </span>
+                                  {hasSessions && !isSelected && (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-brand-600 mx-auto mt-0.5 block" />
+                                  )}
+                                </button>
                               );
                             })}
                           </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
 
-                  {/* Modalidad de Tutoría */}
-                  <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900">Modalidad de Tutoría</h4>
-                        <p className="text-xs text-slate-500">Presencial vs Virtual</p>
-                      </div>
-                    </div>
-
-                    <div className="h-44 w-full flex items-center justify-center relative">
-                      <div aria-hidden="true" className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                        <span className="text-2xl font-black text-slate-900 tabular-nums">{totalTuts}</span>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">tutorías</span>
-                      </div>
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={modalityData}
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={45}
-                            outerRadius={65}
-                            paddingAngle={5}
-                            dataKey="count"
-                          >
-                            {modalityData.map((entry, index) => (
-                              <Cell key={`modal-cell-${index}`} fill={entry.color} />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{
-                              backgroundColor: '#0F172A',
-                              border: 'none',
-                              borderRadius: '12px',
-                              color: '#FFFFFF',
-                              fontSize: '12px'
-                            }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="p-2.5 rounded-xl bg-brand-50 border border-brand-200 flex flex-col justify-between">
-                        <div className="font-bold text-brand-700 text-[11px]">Presencial</div>
-                        <div className="text-lg font-black text-brand-800 mt-1">{presencialCount}</div>
-                        <div className="text-[10px] text-brand-700">
-                          {totalTuts > 0 ? Math.round((presencialCount / totalTuts) * 100) : 0}%
-                        </div>
-                      </div>
-
-                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
-                        <div className="font-bold text-slate-700 text-[11px]">Virtual</div>
-                        <div className="text-lg font-black text-slate-900 mt-1">{virtualCount}</div>
-                        <div className="text-[10px] text-slate-500">
-                          {totalTuts > 0 ? Math.round((virtualCount / totalTuts) * 100) : 0}%
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Top Docentes Tutores */}
-                  <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold text-slate-900">Docentes con Mayor Actividad</h4>
-                      <span className="text-[11px] text-brand-700 font-bold">Top</span>
-                    </div>
-
-                    {teacherWorkload.length === 0 ? (
-                      <div className="text-center py-4 text-xs text-slate-400">
-                        No hay registros de docentes aún.
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {teacherWorkload.map((t, idx) => (
-                          <div
-                            key={t.name}
-                            className="p-2.5 rounded-xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="w-5 h-5 rounded-md bg-brand-50 text-brand-700 font-bold text-[10px] flex items-center justify-center shrink-0">
-                                {idx + 1}
-                              </span>
-                              <span className="font-bold text-slate-800 truncate">{t.name}</span>
-                            </div>
-                            <span className="font-semibold text-brand-700 bg-brand-50 px-2 py-0.5 rounded-md text-[11px] shrink-0">
-                              {t.total} {t.total === 1 ? 'tutoría' : 'tutorías'}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
-
-      {/* TAB 2: TUTORING REQUESTS MANAGEMENT */}
-      {activeTab === 'tutorings' && (
-        <div className="space-y-5 animate-in fade-in duration-200">
-          <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xs font-medium text-brand-700">Gestión académica</p>
-              <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">Solicitudes de tutoría</h2>
-              <p className="mt-1 text-sm text-stone-500">Revisa cada solicitud, asigna un espacio y sigue su estado.</p>
-            </div>
-            <span className="text-xs font-medium text-stone-500">{filteredTutorings.length} {filteredTutorings.length === 1 ? 'resultado' : 'resultados'}</span>
-          </header>
-
-          {/* Resumen del estado de solicitudes */}
-          <dl className="grid grid-cols-2 divide-x divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white sm:grid-cols-3 sm:divide-y-0 xl:grid-cols-5">
-            <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Pendientes</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-amber-700">{dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.PENDING).length}</dd></div>
-            <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Programadas</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-brand-700">{dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.APPROVED).length}</dd></div>
-            <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">En curso</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-sky-700">{dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.IN_PROGRESS).length}</dd></div>
-            <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Finalizadas</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.COMPLETED).length}</dd></div>
-            <div className="p-3.5 sm:p-4"><dt className="text-xs text-stone-500">Canceladas</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-stone-500">{dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.CANCELLED).length}</dd></div>
-          </dl>
-
-          {/* Search & Filter Bar */}
-          <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-            <div className="flex flex-col gap-3 border-b border-stone-100 bg-stone-50/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
-                  <input
-                    id="search-admin-tutorings"
-                    type="text"
-                    value={tutoringSearch}
-                    onChange={(e) => setTutoringSearch(e.target.value)}
-                    placeholder="Buscar por código, alumno, materia…"
-                    aria-label="Buscar solicitudes"
-                    className="h-10 w-full rounded-lg border border-stone-200 bg-white pl-9 pr-3 text-sm text-slate-800 placeholder:text-stone-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 sm:w-60"
-                  />
-                </div>
-
-                <select
-                  id="select-filter-status"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  aria-label="Filtrar solicitudes por estado"
-                  className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-                >
-                  <option value="all">Todos los Estados</option>
-                  <option value={String(TutoringStatus.PENDING)}>Pendientes</option>
-                  <option value={String(TutoringStatus.APPROVED)}>Programadas</option>
-                  <option value={String(TutoringStatus.IN_PROGRESS)}>En Proceso</option>
-                  <option value={String(TutoringStatus.COMPLETED)}>Finalizadas</option>
-                  <option value={String(TutoringStatus.CANCELLED)}>Canceladas</option>
-                </select>
-
-                <CareerSemesterFilter
-                  careers={careers}
-                  selectedCareer={selectedDashCareer}
-                  careerFilter={dashCareerFilter}
-                  semesterFilter={dashSemesterFilter}
-                  onCareerChange={setDashCareerFilter}
-                  onSemesterChange={setDashSemesterFilter}
-                />
-              </div>
-
-              <div className="flex items-center gap-1 rounded-lg border border-stone-200 bg-white p-1 text-xs font-medium shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('list')}
-                  className={`inline-flex min-h-10 items-center rounded-md px-3 transition-colors cursor-pointer ${
-                    displayMode === 'list'
-                      ? 'bg-white text-brand-700 shadow-2xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Lista
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('calendar')}
-                  className={`inline-flex min-h-10 items-center rounded-md px-3 transition-colors cursor-pointer ${
-                    displayMode === 'calendar'
-                      ? 'bg-white text-brand-700 shadow-2xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Calendario
-                </button>
-              </div>
-            </div>
-
-            {displayMode === 'calendar' ? (
-              <div className="p-4">
-                <TutoringCalendarView
-                  tutorings={filteredTutorings}
-                  currentUser={currentUser}
-                  onSelectTutoring={(tut) => setSelectedCalendarTutoring(tut)}
-                />
-              </div>
-            ) : (
-              <section aria-label="Solicitudes registradas" className="p-4 sm:p-5">
-                {filteredTutorings.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-stone-300 bg-white px-4 py-14 text-center">
-                    <FileText aria-hidden="true" className="mx-auto mb-3 h-8 w-8 text-stone-300" />
-                    <p className="text-sm font-semibold text-slate-800">No hay solicitudes para mostrar</p>
-                    <p className="mt-1 text-sm text-stone-500">Cambia los filtros para revisar otras tutorías.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {filteredTutorings.map((tut) => {
-                      const dt = formatTutoringDateTime(tut.reservDate, tut.scheduleLabel, tut.reservTime);
-                      const requester = users.find((user) => user.id === tut.petitionerStudentId || user.fullName === tut.petitionerStudentName);
-                      const teacher = users.find((user) => user.id === tut.teacherId || user.fullName === tut.teacherName);
-                      const participants = tut.assistants?.length || 0;
-                      const hasMeetLink = tut.modality === TutoringModality.VIRTUAL && Boolean(tut.space?.startsWith('http'));
-                      return (
-                        <article key={tut.id} className="rounded-xl border border-stone-200 bg-white p-4 transition-colors hover:border-stone-300 sm:p-5">
-                          <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-1 font-mono text-[11px] font-medium text-stone-600">{tut.code}</span>
-                                <StatusBadge status={tut.status} size="sm" />
+                          {/* Day-by-Day Session Cards */}
+                          <div className="space-y-2.5 max-h-[440px] overflow-y-auto pr-0.5">
+                            {selectedScheduleDay === 'all' && weekTotalTutorings === 0 ? (
+                              <div className="py-8 px-4 text-center bg-stone-50 rounded-xl border border-dashed border-stone-200">
+                                <Calendar
+                                  aria-hidden="true"
+                                  className="w-7 h-7 text-stone-300 mx-auto mb-1.5"
+                                />
+                                <p className="text-xs font-semibold text-slate-700">
+                                  Sin tutorías programadas esta semana
+                                </p>
+                                <p className="text-[11px] text-stone-400 mt-0.5">
+                                  Usa los botones &lt; &gt; para navegar entre semanas.
+                                </p>
                               </div>
-                              <h3 className="mt-2 text-base font-semibold text-slate-900">{tut.subjectCourseName || tut.subject}</h3>
-                              {tut.subject && tut.subjectCourseName && tut.subject !== tut.subjectCourseName && <p className="mt-0.5 text-sm text-stone-500">Tema: {tut.subject}</p>}
+                            ) : (
+                              weekDays
+                                .filter((day) => {
+                                  if (selectedScheduleDay !== 'all')
+                                    return day.dateStr === selectedScheduleDay;
+                                  return day.tutorings.length > 0;
+                                })
+                                .map((day) => {
+                                  const isToday = todayIso === day.dateStr;
+                                  return (
+                                    <div
+                                      key={day.dateStr}
+                                      className={`p-3 rounded-xl border transition-colors ${
+                                        isToday
+                                          ? 'bg-brand-50/40 border-brand-200'
+                                          : 'bg-stone-50 border-stone-200/80'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between mb-2">
+                                        <div className="flex items-center gap-2">
+                                          <span
+                                            className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center ${
+                                              isToday
+                                                ? 'bg-brand-600 text-white'
+                                                : 'bg-white text-slate-700 border border-slate-200'
+                                            }`}
+                                          >
+                                            {day.dayNumber}
+                                          </span>
+                                          <span className="text-xs font-bold text-slate-800">
+                                            {formatDateLabel(day.date)}
+                                          </span>
+                                          {isToday && (
+                                            <span className="text-[10px] bg-brand-600 text-white px-1.5 py-0.2 rounded font-bold">
+                                              Hoy
+                                            </span>
+                                          )}
+                                        </div>
+                                        <span className="text-[11px] font-semibold text-slate-400">
+                                          {day.tutorings.length}{' '}
+                                          {day.tutorings.length === 1 ? 'sesión' : 'sesiones'}
+                                        </span>
+                                      </div>
 
-                              <dl className="mt-4 grid grid-cols-1 gap-x-5 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-                                <div className="flex min-w-0 items-start gap-2.5">
-                                  <Users aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" />
-                                  <div className="min-w-0"><dt className="text-xs text-stone-500">Solicitante</dt><dd className="mt-0.5 truncate font-medium text-slate-800">{tut.petitionerStudentName}</dd><dd className="mt-0.5 text-[11px] text-stone-500">{tut.petitionerAccount || requester?.account || '—'}{participants > 1 ? ` · ${participants} participantes` : ''}</dd></div>
-                                </div>
-                                <div className="flex min-w-0 items-start gap-2.5">
-                                  <GraduationCap aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" />
-                                  <div className="min-w-0"><dt className="text-xs text-stone-500">Docente</dt><dd className="mt-0.5 truncate font-medium text-slate-800">{tut.teacherName || teacher?.fullName || 'Por asignar'}</dd></div>
-                                </div>
-                                <div className="flex min-w-0 items-start gap-2.5">
-                                  <Calendar aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" />
-                                  <div className="min-w-0"><dt className="text-xs text-stone-500">Fecha y hora</dt><dd className="mt-0.5 font-medium text-slate-800">{dt.formattedDate}</dd><dd className="mt-0.5 text-xs text-stone-500">{dt.timeDisplay}</dd></div>
-                                </div>
-                                <div className="flex min-w-0 items-start gap-2.5">
-                                  {tut.modality === TutoringModality.PRESENCIAL ? <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" /> : <Video aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" />}
-                                  <div className="min-w-0"><dt className="text-xs text-stone-500">{tut.modality === TutoringModality.PRESENCIAL ? 'Espacio' : 'Modalidad'}</dt><dd className="mt-0.5 break-words font-medium text-slate-800">
-                                    {hasMeetLink ? <a href={tut.space} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brand-700 underline">Abrir Meet <ExternalLink aria-hidden="true" className="h-3 w-3" /></a> : tut.space ? `${tut.space}${tut.block ? ` · Bloque ${tut.block}` : ''}` : tut.modality === TutoringModality.PRESENCIAL ? 'Por asignar' : 'Virtual · Enlace pendiente'}
-                                  </dd></div>
-                                </div>
-                              </dl>
+                                      {day.tutorings.length === 0 ? (
+                                        <div className="text-[11px] text-slate-400 italic py-1 pl-8">
+                                          Sin sesiones programadas
+                                        </div>
+                                      ) : (
+                                        <div className="space-y-2 pl-1">
+                                          {day.tutorings.map((tut) => (
+                                            <div
+                                              key={tut.id}
+                                              onClick={() => setSelectedCalendarTutoring(tut)}
+                                              className="p-2.5 bg-white rounded-xl border border-stone-200 hover:border-brand-600 hover:shadow-2xs transition-[color,background-color,border-color,box-shadow] cursor-pointer text-xs space-y-1.5"
+                                            >
+                                              <div className="flex items-start justify-between gap-2">
+                                                <span className="font-bold text-slate-800 leading-tight">
+                                                  {tut.subjectCourseName || tut.subject}
+                                                </span>
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-brand-50 text-brand-700 border border-brand-200/60 shrink-0">
+                                                  <Clock aria-hidden="true" className="w-3 h-3" />
+                                                  {formatScheduleLabel(tut.reservTime || tut.scheduleLabel)}
+                                                </span>
+                                              </div>
 
-                              {tut.attachmentName && (
-                                <div className="mt-3">
-                                  {tut.attachmentUrl ? (
-                                    <button type="button" onClick={() => setViewingAttachment({ fileName: tut.attachmentName || 'Archivo adjunto', fileUrl: tut.attachmentUrl! })} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"><Paperclip aria-hidden="true" className="h-3.5 w-3.5 text-stone-500" />Ver adjunto</button>
-                                  ) : <span className="inline-flex items-center gap-1.5 text-xs text-stone-500"><Paperclip aria-hidden="true" className="h-3.5 w-3.5" />{tut.attachmentName}</span>}
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3 xl:max-w-[310px] xl:justify-end xl:border-l xl:pt-0 xl:pl-4">
-                              <button
-                                type="button"
-                                id={`btn-view-detail-${tut.id}`}
-                                onClick={() => setSelectedDetailTutoring(tut)}
-                                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-                                title="Ver detalle de la solicitud"
-                              ><FileText aria-hidden="true" className="h-3.5 w-3.5" />Detalle</button>
-                              {tut.status === TutoringStatus.PENDING && (
-                                <>
-                                  <button
-                                    type="button"
-                                    id={`btn-open-approve-${tut.id}`}
-                                    onClick={() => {
-                                      setApprovingTutoring(tut);
-                                      setAssignedSpace(tut.modality === TutoringModality.PRESENCIAL ? tut.space && tut.space !== 'Pendiente aula' ? tut.space : '' : 'https://meet.google.com/gt-tutoria-live');
-                                      setAssignedBlock(tut.block || '');
-                                    }}
-                                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-                                    title="Aprobar y asignar aula o enlace"
-                                  ><Check aria-hidden="true" className="h-3.5 w-3.5" />Aprobar</button>
-                                  <button type="button" id={`btn-open-cancel-${tut.id}`} onClick={() => setCancellingTutoring(tut)} className="inline-flex min-h-10 items-center rounded-lg border border-stone-200 px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger">Rechazar</button>
-                                </>
-                              )}
-                              {tut.status === TutoringStatus.APPROVED && <button type="button" id={`btn-open-cancel-approved-${tut.id}`} onClick={() => setCancellingTutoring(tut)} className="inline-flex min-h-10 items-center rounded-lg border border-stone-200 px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger">Cancelar</button>}
-                            </div>
+                                              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+                                                <span className="truncate max-w-[140px] font-medium text-slate-700">
+                                                  {tut.teacherName}
+                                                </span>
+                                                <span className="flex items-center gap-1 text-[10px] font-semibold text-stone-600">
+                                                  {tut.modality === TutoringModality.PRESENCIAL ? (
+                                                    <>
+                                                      <MapPin
+                                                        aria-hidden="true"
+                                                        className="w-3 h-3 text-brand-700"
+                                                      />
+                                                      Presencial
+                                                    </>
+                                                  ) : (
+                                                    <>
+                                                      <Video
+                                                        aria-hidden="true"
+                                                        className="w-3 h-3 text-info"
+                                                      />
+                                                      Virtual
+                                                    </>
+                                                  )}
+                                                </span>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })
+                            )}
                           </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: USER MANAGEMENT */}
-      {activeTab === 'users' && (
-        <div className="space-y-4 animate-in fade-in duration-200">
-          <YafaPageHeader
-            icon={<Users aria-hidden="true" className="h-[18px] w-[18px]" />}
-            title="Gestión de estudiantes"
-            subtitle="Consulta y administra perfiles y acceso de estudiantes."
-            right={<button
-                id="btn-admin-add-user"
-                onClick={onOpenRegister}
-                className="inline-flex h-9 items-center gap-2 rounded-md bg-[#11770e] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#0d5c0b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#11770e]"
-              >
-                <Plus aria-hidden="true" className="w-4 h-4" />
-                <span>Registrar estudiante</span>
-              </button>}
-          />
-
-          {/* Resumen compacto de cuentas */}
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {[
-              { label: 'Estudiantes registrados', value: users.filter((u) => u.role === UserRole.STUDENT).length },
-              { label: 'Estudiantes activos', value: users.filter((u) => u.role === UserRole.STUDENT && u.isActive).length },
-              { label: 'Estudiantes inactivos', value: users.filter((u) => u.role === UserRole.STUDENT && !u.isActive).length }
-            ].map((item) => (
-              <div key={item.label} className="rounded-xl border border-stone-200 bg-white px-4 py-3">
-                <dt className="text-xs font-medium text-stone-500">{item.label}</dt>
-                <dd className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-
-          {deleteUserSuccess && (
-            <div className="p-3.5 bg-brand-50 border border-brand-200 rounded-xl flex items-center gap-2.5 text-xs text-brand-800 animate-in fade-in">
-              <CheckCircle aria-hidden="true" className="w-4 h-4 text-brand-700 shrink-0" />
-              <span className="font-semibold">{deleteUserSuccess}</span>
-            </div>
-          )}
-
-          {/* Directorio con filtros y fichas adaptables */}
-          <section className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-            <div className="border-b border-stone-200 px-4 py-4 sm:px-5">
-              <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900">Directorio de estudiantes</h2>
-                  <p className="mt-0.5 text-xs text-stone-500">Consulta perfiles estudiantiles y estado de acceso.</p>
-                </div>
-                <p className="text-xs text-stone-500" aria-live="polite">{filteredUsers.length} resultados</p>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_auto]">
-                <label className="relative block">
-                  <span className="sr-only">Buscar usuario por nombre, carnet o correo</span>
-                  <Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-stone-400" />
-                  <input
-                    id="search-admin-users"
-                    type="text"
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Buscar por nombre, carnet o correo…"
-                    className="h-10 w-full rounded-lg border border-stone-200 bg-white pl-9 pr-3 text-sm text-slate-900 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
-                  />
-                </label>
-                <CareerSemesterFilter
-                  careers={careers}
-                  selectedCareer={selectedDashCareer}
-                  careerFilter={dashCareerFilter}
-                  semesterFilter={dashSemesterFilter}
-                  onCareerChange={setDashCareerFilter}
-                  onSemesterChange={setDashSemesterFilter}
-                />
-              </div>
-            </div>
-
-            {filteredUsers.length === 0 ? (
-              <div className="px-5 py-14 text-center">
-                <Users aria-hidden="true" className="mx-auto h-8 w-8 text-stone-300" />
-                <p className="mt-3 text-sm font-medium text-slate-700">No hay cuentas para mostrar</p>
-                <p className="mt-1 text-xs text-stone-500">Prueba cambiando la búsqueda o los filtros académicos.</p>
-              </div>
-            ) : (
-              <ul className="grid grid-cols-1 gap-3 bg-stone-50/60 p-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 sm:p-4">
-                {filteredUsers.map((u) => {
-                  const roleLabel = u.role === UserRole.STUDENT ? 'Estudiante' : u.role === UserRole.TEACHER ? 'Docente' : 'Administrador';
-                  const careerName = u.careerId ? careers.find((c) => c.id === u.careerId)?.name || u.careerId : null;
-                  return (
-                    <li key={u.id} className="flex min-w-0 flex-col rounded-xl border border-stone-200 bg-white p-4 transition-colors hover:border-stone-300">
-                      <div className="flex min-w-0 items-start gap-3">
-                        <UserAvatar user={u} size="md" className="shrink-0 border border-stone-200" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="truncate text-sm font-semibold text-slate-900" title={u.fullName}>{u.fullName}</h3>
-                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${u.role === UserRole.STUDENT ? 'border-sky-200 bg-sky-50 text-sky-800' : u.role === UserRole.TEACHER ? 'border-brand-200 bg-brand-50 text-brand-700' : 'border-violet-200 bg-violet-50 text-violet-800'}`}>
-                              {roleLabel}
-                            </span>
-                          </div>
-                          <p className="mt-1 break-all text-xs text-stone-500">{u.email}</p>
-                        </div>
-                      </div>
-
-                      <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 border-t border-stone-100 pt-3 text-xs">
-                        <div className="min-w-0">
-                          <dt className="text-stone-500">Carnet / código</dt>
-                          <dd className="mt-0.5 truncate font-medium text-slate-800" title={u.account}>{u.account || '—'}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-stone-500">Acceso</dt>
-                          <dd className={`mt-0.5 font-medium ${u.isActive ? 'text-brand-700' : 'text-stone-500'}`}>{u.isActive ? 'Activo' : 'Inactivo'}</dd>
-                        </div>
-                        <div className="col-span-2 min-w-0">
-                          <dt className="text-stone-500">Carrera{u.role === UserRole.STUDENT ? ' · semestre' : ''}</dt>
-                          <dd className="mt-0.5 truncate font-medium text-slate-800" title={careerName || undefined}>
-                            {careerName || '—'}{u.role === UserRole.STUDENT && u.semester ? ` · Semestre ${u.semester}` : ''}
-                          </dd>
-                        </div>
-                      </dl>
-
-                      {u.id !== currentUser.id && (
-                        <div className="mt-4 flex gap-2 border-t border-stone-100 pt-3">
-                          <button
-                            id={`btn-toggle-user-${u.id}`}
-                            onClick={() => handleToggleUserActive(u.id)}
-                            className={`min-h-10 flex-1 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${u.isActive ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100'}`}
-                          >
-                            {u.isActive ? 'Desactivar acceso' : 'Activar acceso'}
-                          </button>
-                          <button
-                            id={`btn-delete-user-${u.id}`}
-                            onClick={() => { setDeletingUser(u); setDeleteUserError(null); }}
-                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-semibold text-slate-600 transition-colors hover:border-danger-border hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
-                            title={u.role === UserRole.STUDENT ? 'Eliminar estudiante definitivamente' : 'Eliminar usuario'}
-                            aria-label={`Eliminar cuenta de ${u.fullName}`}
-                          >
-                            <Trash2 aria-hidden="true" className="h-4 w-4" />
-                            <span>Eliminar</span>
-                          </button>
                         </div>
                       )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        </div>
-      )}
 
-      {/* TAB 4: BINNACLE */}
-      {activeTab === 'binnacle' && (
-        <div className="space-y-4 animate-in fade-in duration-200">
-          <YafaPageHeader
-            icon={<ShieldCheck aria-hidden="true" className="h-[18px] w-[18px]" />}
-            title="Bitácora de auditoría"
-            subtitle="Actividad académica y administrativa registrada en la plataforma."
-            right={<span className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-600">{binnacle.length} eventos</span>}
-          />
+                      {/* VISTA 2: PRÓXIMOS EVENTOS Y CITAS */}
+                      {scheduleTab === 'events' && (
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-stone-500 uppercase tracking-wider">
+                              Agenda y Citas Confirmadas
+                            </span>
+                            <span className="font-semibold text-brand-700">
+                              {upcomingTutorings.length} en total
+                            </span>
+                          </div>
 
-          <section className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-            <div className="flex flex-col gap-1 border-b border-stone-200 px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
+                          {upcomingTutorings.length === 0 ? (
+                            <div className="py-10 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                              <CalendarCheck
+                                aria-hidden="true"
+                                className="w-8 h-8 text-slate-300 mx-auto mb-2"
+                              />
+                              <p className="text-xs font-semibold text-slate-600">
+                                No hay tutorías o eventos programados
+                              </p>
+                              <p className="text-[11px] text-slate-400 mt-0.5">
+                                Las solicitudes aprobadas aparecerán aquí cronológicamente.
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="space-y-2.5 max-h-[480px] overflow-y-auto pr-0.5">
+                              {upcomingTutorings.slice(0, 10).map((tut) => {
+                                const dt = formatTutoringDateTime(
+                                  tut.reservDate,
+                                  tut.scheduleLabel,
+                                  tut.reservTime
+                                );
+                                const isToday = tut.reservDate === todayIso;
+                                return (
+                                  <div
+                                    key={tut.id}
+                                    onClick={() => setSelectedCalendarTutoring(tut)}
+                                    className="p-3 bg-white rounded-xl border border-stone-200 hover:border-brand-600 hover:shadow-2xs transition-[color,background-color,border-color,box-shadow] cursor-pointer text-xs space-y-2"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                          isToday
+                                            ? 'bg-brand-600 text-white'
+                                            : 'bg-stone-100 text-stone-700'
+                                        }`}
+                                      >
+                                        <Calendar aria-hidden="true" className="w-3 h-3" />
+                                        {isToday ? '¡Hoy!' : dt.formattedDate}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-brand-50 text-brand-700 border border-brand-200/60">
+                                        <Clock aria-hidden="true" className="w-3 h-3" />
+                                        {dt.timeDisplay}
+                                      </span>
+                                    </div>
+
+                                    <div>
+                                      <h5 className="font-bold text-slate-900 leading-tight">
+                                        {tut.subjectCourseName || tut.subject}
+                                      </h5>
+                                      {tut.subject &&
+                                        tut.subjectCourseName &&
+                                        tut.subject !== tut.subjectCourseName && (
+                                          <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                            {tut.subject}
+                                          </p>
+                                        )}
+                                    </div>
+
+                                    <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1.5 border-t border-slate-100">
+                                      <span className="truncate max-w-[130px] text-slate-700">
+                                        {tut.teacherName}
+                                      </span>
+                                      <span className="flex items-center gap-1 text-[10px] font-semibold text-stone-600">
+                                        {tut.modality === TutoringModality.PRESENCIAL ? (
+                                          <>
+                                            <MapPin
+                                              aria-hidden="true"
+                                              className="w-3 h-3 text-brand-700"
+                                            />
+                                            {tut.space || 'Presencial'}
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Video
+                                              aria-hidden="true"
+                                              className="w-3 h-3 text-info"
+                                            />
+                                            Virtual
+                                          </>
+                                        )}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Modalidad de Tutoría */}
+                    <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900">Modalidad de Tutoría</h4>
+                          <p className="text-xs text-slate-500">Presencial vs Virtual</p>
+                        </div>
+                      </div>
+
+                      <div className="h-44 w-full flex items-center justify-center relative">
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"
+                        >
+                          <span className="text-2xl font-black text-slate-900 tabular-nums">
+                            {totalTuts}
+                          </span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            tutorías
+                          </span>
+                        </div>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={modalityData}
+                              cx="50%"
+                              cy="50%"
+                              innerRadius={45}
+                              outerRadius={65}
+                              paddingAngle={5}
+                              dataKey="count"
+                            >
+                              {modalityData.map((entry, index) => (
+                                <Cell key={`modal-cell-${index}`} fill={entry.color} />
+                              ))}
+                            </Pie>
+                            <Tooltip
+                              contentStyle={{
+                                backgroundColor: '#0F172A',
+                                border: 'none',
+                                borderRadius: '12px',
+                                color: '#FFFFFF',
+                                fontSize: '12px',
+                              }}
+                            />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="p-2.5 rounded-xl bg-brand-50 border border-brand-200 flex flex-col justify-between">
+                          <div className="font-bold text-brand-700 text-[11px]">Presencial</div>
+                          <div className="text-lg font-black text-brand-800 mt-1">
+                            {presencialCount}
+                          </div>
+                          <div className="text-[10px] text-brand-700">
+                            {totalTuts > 0 ? Math.round((presencialCount / totalTuts) * 100) : 0}%
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
+                          <div className="font-bold text-slate-700 text-[11px]">Virtual</div>
+                          <div className="text-lg font-black text-slate-900 mt-1">
+                            {virtualCount}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {totalTuts > 0 ? Math.round((virtualCount / totalTuts) * 100) : 0}%
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Top Docentes Tutores */}
+                    <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-bold text-slate-900">
+                          Docentes con Mayor Actividad
+                        </h4>
+                        <span className="text-[11px] text-brand-700 font-bold">Top</span>
+                      </div>
+
+                      {teacherWorkload.length === 0 ? (
+                        <div className="text-center py-4 text-xs text-slate-400">
+                          No hay registros de docentes aún.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {teacherWorkload.map((t, idx) => (
+                            <div
+                              key={t.name}
+                              className="p-2.5 rounded-xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-5 h-5 rounded-md bg-brand-50 text-brand-700 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                  {idx + 1}
+                                </span>
+                                <span className="font-bold text-slate-800 truncate">{t.name}</span>
+                              </div>
+                              <span className="font-semibold text-brand-700 bg-brand-50 px-2 py-0.5 rounded-md text-[11px] shrink-0">
+                                {t.total} {t.total === 1 ? 'tutoría' : 'tutorías'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+        {/* TAB 2: TUTORING REQUESTS MANAGEMENT */}
+        {activeTab === 'tutorings' && (
+          <div className="space-y-5 animate-in fade-in duration-200">
+            <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">Actividad reciente</h2>
-                <p className="mt-0.5 text-xs text-stone-500">Cada registro conserva fecha, responsable, descripción y origen.</p>
+                <p className="text-xs font-medium text-brand-700">Gestión académica</p>
+                <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">
+                  Solicitudes de tutoría
+                </h2>
+                <p className="mt-1 text-sm text-stone-500">
+                  Revisa cada solicitud, asigna un espacio y sigue su estado.
+                </p>
               </div>
-              <span className="text-xs text-stone-500">Más recientes primero</span>
-            </div>
+              <span className="text-xs font-medium text-stone-500">
+                {scopedTutorings.length}{' '}
+                {scopedTutorings.length === 1 ? 'resultado' : 'resultados'}
+              </span>
+            </header>
 
-            {binnacle.length === 0 ? (
-              <div className="px-5 py-14 text-center">
-                <ShieldCheck aria-hidden="true" className="mx-auto h-8 w-8 text-stone-300" />
-                <p className="mt-3 text-sm font-medium text-slate-700">Aún no hay actividad registrada</p>
-                <p className="mt-1 text-xs text-stone-500">Los eventos aparecerán aquí cuando se realicen acciones en la plataforma.</p>
+            {/* Resumen del estado de solicitudes */}
+            <dl className="grid grid-cols-2 divide-x divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white sm:grid-cols-3 sm:divide-y-0 xl:grid-cols-5">
+              <div className="p-3.5 sm:p-4">
+                <dt className="text-xs text-stone-500">Pendientes</dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-amber-700">
+                  {dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.PENDING).length}
+                </dd>
               </div>
-            ) : (
-              <ul className="divide-y divide-stone-100">
-                {binnacle.map((b) => {
-                  const eventType = b.typeEvent || (b as any).eventType || 'Evento';
-                  const dateStr = b.dateEvent || (b as any).date || '';
-                  const hourStr = b.hourEvent || (b as any).hour || (b as any).time || '';
-
-                  let formattedDate = dateStr;
-                  if (dateStr && dateStr.includes('-')) {
-                    const parts = dateStr.split('-');
-                    if (parts.length === 3) {
-                      const year = parseInt(parts[0], 10);
-                      const month = parseInt(parts[1], 10) - 1;
-                      const day = parseInt(parts[2], 10);
-                      const d = new Date(year, month, day);
-                      const rawMonth = d.toLocaleDateString('es-CO', { month: 'short' });
-                      formattedDate = `${day} ${rawMonth} ${year}`;
-                    }
+              <div className="p-3.5 sm:p-4">
+                <dt className="text-xs text-stone-500">Programadas</dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-brand-700">
+                  {dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.APPROVED).length}
+                </dd>
+              </div>
+              <div className="p-3.5 sm:p-4">
+                <dt className="text-xs text-stone-500">En curso</dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-sky-700">
+                  {
+                    dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.IN_PROGRESS)
+                      .length
                   }
+                </dd>
+              </div>
+              <div className="p-3.5 sm:p-4">
+                <dt className="text-xs text-stone-500">Finalizadas</dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
+                  {
+                    dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.COMPLETED)
+                      .length
+                  }
+                </dd>
+              </div>
+              <div className="p-3.5 sm:p-4">
+                <dt className="text-xs text-stone-500">Canceladas</dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-stone-500">
+                  {
+                    dashTutoringsFiltered.filter((t) => t.status === TutoringStatus.CANCELLED)
+                      .length
+                  }
+                </dd>
+              </div>
+            </dl>
 
-                  return (
-                    <li key={b.id} className="grid gap-3 px-4 py-4 transition-colors hover:bg-stone-50/70 sm:grid-cols-[150px_minmax(0,1fr)] sm:px-5">
-                      <div className="flex items-center gap-2 text-xs text-stone-600 sm:items-start sm:pt-0.5">
-                        <Calendar aria-hidden="true" className="h-4 w-4 shrink-0 text-stone-400" />
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:block">
-                          <p className="font-medium text-slate-700">{formattedDate || 'Fecha sin registrar'}</p>
-                          {hourStr && <p className="font-mono text-[11px] text-stone-500 sm:mt-1">{hourStr}</p>}
-                        </div>
+            <nav aria-label="Categorías de tutorías" className="flex flex-wrap gap-2 border-b border-stone-200">
+              {[
+                { id: 'all' as const, label: 'Resumen general', count: filteredTutorings.length },
+                { id: 'studentRequests' as const, label: 'Solicitudes de estudiantes', count: adminTutoringBuckets.studentRequests.length },
+                { id: 'teacherCreated' as const, label: 'Convocadas por docentes', count: adminTutoringBuckets.teacherCreated.length },
+                { id: 'active' as const, label: 'Tutorías activas', count: adminTutoringBuckets.active.length },
+                { id: 'history' as const, label: 'Seguimiento e historial', count: adminTutoringBuckets.history.length },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={tutoringScope === item.id}
+                  onClick={() => {
+                    setTutoringScope(item.id);
+                    setTutoringPage(1);
+                  }}
+                  className={`inline-flex min-h-10 items-center gap-2 border-b-2 px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-700 ${tutoringScope === item.id ? 'border-brand-700 text-brand-800' : 'border-transparent text-stone-600 hover:border-stone-300 hover:text-slate-900'}`}
+                >
+                  {item.label}
+                  <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] tabular-nums text-stone-600">{item.count}</span>
+                </button>
+              ))}
+            </nav>
+
+            {/* Search & Filter Bar */}
+            <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+              <div className="flex flex-col gap-3 border-b border-stone-100 bg-stone-50/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search
+                      aria-hidden="true"
+                      className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
+                    />
+                    <input
+                      id="search-admin-tutorings"
+                      type="text"
+                      value={tutoringSearch}
+                      onChange={(e) => {
+                        setTutoringSearch(e.target.value);
+                        setTutoringPage(1);
+                      }}
+                      placeholder="Buscar por código, alumno, materia…"
+                      aria-label="Buscar solicitudes"
+                      className="h-10 w-full rounded-lg border border-stone-200 bg-white pl-9 pr-3 text-sm text-slate-800 placeholder:text-stone-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 sm:w-60"
+                    />
+                  </div>
+
+                  <select
+                    id="select-filter-status"
+                    value={statusFilter}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value);
+                      setTutoringPage(1);
+                    }}
+                    aria-label="Filtrar solicitudes por estado"
+                    className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+                  >
+                    <option value="all">Todos los Estados</option>
+                    <option value={String(TutoringStatus.PENDING)}>Pendientes</option>
+                    <option value={String(TutoringStatus.APPROVED)}>Programadas</option>
+                    <option value={String(TutoringStatus.IN_PROGRESS)}>En Proceso</option>
+                    <option value={String(TutoringStatus.COMPLETED)}>Finalizadas</option>
+                    <option value={String(TutoringStatus.CANCELLED)}>Canceladas</option>
+                  </select>
+
+                  <select
+                    value={tutoringOriginFilter}
+                    onChange={(event) => { setTutoringOriginFilter(event.target.value as typeof tutoringOriginFilter); setTutoringPage(1); }}
+                    aria-label="Filtrar tutorías por origen"
+                    className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm text-slate-700"
+                  >
+                    <option value="all">Todos los orígenes</option>
+                    <option value="student">Solicitadas por estudiantes</option>
+                    <option value="teacher">Convocadas por docentes</option>
+                  </select>
+                  <select
+                    value={tutoringTypeFilter}
+                    onChange={(event) => { setTutoringTypeFilter(event.target.value as typeof tutoringTypeFilter); setTutoringPage(1); }}
+                    aria-label="Filtrar tutorías por tipo"
+                    className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm text-slate-700"
+                  >
+                    <option value="all">Individuales y grupales</option>
+                    <option value={TutoringType.INDIVIDUAL}>Individuales</option>
+                    <option value={TutoringType.GROUP}>Grupales</option>
+                  </select>
+                  <select
+                    value={tutoringModalityFilter}
+                    onChange={(event) => { setTutoringModalityFilter(event.target.value === 'all' ? 'all' : Number(event.target.value) as TutoringModality); setTutoringPage(1); }}
+                    aria-label="Filtrar tutorías por modalidad"
+                    className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm text-slate-700"
+                  >
+                    <option value="all">Virtuales y presenciales</option>
+                    <option value={TutoringModality.PRESENCIAL}>Presenciales</option>
+                    <option value={TutoringModality.VIRTUAL}>Virtuales</option>
+                  </select>
+                  <select
+                    value={tutoringSubjectFilter}
+                    onChange={(event) => { setTutoringSubjectFilter(event.target.value); setTutoringPage(1); }}
+                    aria-label="Filtrar tutorías por asignatura"
+                    className="h-10 max-w-56 rounded-lg border border-stone-200 bg-white px-3 text-sm text-slate-700"
+                  >
+                    <option value="all">Todas las asignaturas</option>
+                    {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+                  </select>
+                  <select
+                    value={tutoringStudentFilter}
+                    onChange={(event) => { setTutoringStudentFilter(event.target.value); setTutoringPage(1); }}
+                    aria-label="Filtrar tutorías por estudiante"
+                    className="h-10 max-w-56 rounded-lg border border-stone-200 bg-white px-3 text-sm text-slate-700"
+                  >
+                    <option value="all">Todos los estudiantes</option>
+                    {users.filter((user) => user.role === UserRole.STUDENT).map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}
+                  </select>
+                  <select
+                    value={tutoringTeacherFilter}
+                    onChange={(event) => { setTutoringTeacherFilter(event.target.value); setTutoringPage(1); }}
+                    aria-label="Filtrar tutorías por docente"
+                    className="h-10 max-w-56 rounded-lg border border-stone-200 bg-white px-3 text-sm text-slate-700"
+                  >
+                    <option value="all">Todos los docentes</option>
+                    {users.filter((user) => user.role === UserRole.TEACHER).map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}
+                  </select>
+                  <label className="flex h-10 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-xs text-stone-500">
+                    <span>Fecha</span>
+                    <input
+                      type="date"
+                      value={tutoringDateFilter}
+                      onChange={(event) => { setTutoringDateFilter(event.target.value); setTutoringPage(1); }}
+                      aria-label="Filtrar tutorías por fecha"
+                      className="min-w-0 bg-transparent text-xs text-slate-700 focus:outline-none"
+                    />
+                  </label>
+
+                  <CareerSemesterFilter
+                    careers={careers}
+                    selectedCareer={selectedDashCareer}
+                    careerFilter={dashCareerFilter}
+                    semesterFilter={dashSemesterFilter}
+                    onCareerChange={(value) => {
+                      setDashCareerFilter(value);
+                      setTutoringPage(1);
+                    }}
+                    onSemesterChange={(value) => {
+                      setDashSemesterFilter(value);
+                      setTutoringPage(1);
+                    }}
+                  />
+                </div>
+
+                <div className="flex items-center gap-1 rounded-lg border border-stone-200 bg-white p-1 text-xs font-medium shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode('list')}
+                    className={`inline-flex min-h-10 items-center rounded-md px-3 transition-colors cursor-pointer ${
+                      displayMode === 'list'
+                        ? 'bg-white text-brand-700 shadow-2xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Lista
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode('calendar')}
+                    className={`inline-flex min-h-10 items-center rounded-md px-3 transition-colors cursor-pointer ${
+                      displayMode === 'calendar'
+                        ? 'bg-white text-brand-700 shadow-2xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Calendario
+                  </button>
+                </div>
+              </div>
+
+              {displayMode === 'calendar' ? (
+                <div className="p-4">
+                  <TutoringCalendarView
+                    tutorings={scopedTutorings}
+                    currentUser={currentUser}
+                    onSelectTutoring={(tut) => setSelectedCalendarTutoring(tut)}
+                  />
+                </div>
+              ) : (
+                <section aria-label="Solicitudes registradas" className="p-4 sm:p-5">
+                  {scopedTutorings.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-stone-300 bg-white px-4 py-14 text-center">
+                      <FileText
+                        aria-hidden="true"
+                        className="mx-auto mb-3 h-8 w-8 text-stone-300"
+                      />
+                      <p className="text-sm font-semibold text-slate-800">
+                        No hay solicitudes para mostrar
+                      </p>
+                      <p className="mt-1 text-sm text-stone-500">
+                        Cambia los filtros para revisar otras tutorías.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {visibleTutorings.map((tut) => {
+                        const dt = formatTutoringDateTime(
+                          tut.reservDate,
+                          tut.scheduleLabel,
+                          tut.reservTime
+                        );
+                        const teacher = users.find(
+                          (user) => user.id === tut.teacherId || user.fullName === tut.teacherName
+                        );
+                        const requester = users.find((user) => user.id === tut.petitionerStudentId);
+                        const participants = tut.assistants?.length || 0;
+                        const hasMeetLink =
+                          tut.modality === TutoringModality.VIRTUAL &&
+                          Boolean(tut.space?.startsWith('http'));
+
+                        return (
+                          <TutoringHistoryCard
+                            key={tut.id}
+                            tutoring={tut}
+                            date={dt.formattedDate}
+                            time={dt.timeDisplay}
+                            personName={tut.petitionerStudentName}
+                            personLabel="Solicitante"
+                            personAvatar={(
+                              <UserAvatar
+                                user={requester}
+                                name={tut.petitionerStudentName}
+                                photoUrl={requester?.photoUrl}
+                                role={UserRole.STUDENT}
+                                size="sm"
+                                shape="circle"
+                                className="border border-stone-200"
+                              />
+                            )}
+                            typeLabel={tut.type === TutoringType.GROUP ? 'Grupal' : 'Individual'}
+                            participantCount={participants}
+                            actions={(
+                              <>
+                                {tut.attachmentName && (
+                                  tut.attachmentUrl ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setViewingAttachment({
+                                        fileName: tut.attachmentName || 'Archivo adjunto',
+                                        fileUrl: tut.attachmentUrl!,
+                                      })}
+                                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                                    >
+                                      <Paperclip aria-hidden="true" className="h-4 w-4" />
+                                      Ver adjunto
+                                    </button>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1.5 text-xs text-stone-500">
+                                      <Paperclip aria-hidden="true" className="h-4 w-4" />
+                                      {tut.attachmentName}
+                                    </span>
+                                  )
+                                )}
+                                <button
+                                  type="button"
+                                  id={`btn-view-detail-${tut.id}`}
+                                  onClick={() => setSelectedDetailTutoring(tut)}
+                                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                                  title="Ver detalle de la solicitud"
+                                >
+                                  <FileText aria-hidden="true" className="h-4 w-4 text-brand-700" />
+                                  Detalle
+                                </button>
+                                {tut.status === TutoringStatus.PENDING && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      id={`btn-open-approve-${tut.id}`}
+                                      onClick={() => {
+                                        setApprovingTutoring(tut);
+                                        setAssignedSpace(
+                                          tut.modality === TutoringModality.PRESENCIAL
+                                            ? tut.space && tut.space !== 'Pendiente aula'
+                                              ? tut.space
+                                              : ''
+                                            : 'https://meet.google.com/gt-tutoria-live'
+                                        );
+                                        setAssignedBlock(tut.block || '');
+                                      }}
+                                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                                      title="Aprobar y asignar aula o enlace"
+                                    >
+                                      <Check aria-hidden="true" className="h-4 w-4" />
+                                      Aprobar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      id={`btn-open-cancel-${tut.id}`}
+                                      onClick={() => setCancellingTutoring(tut)}
+                                      className="inline-flex min-h-11 items-center rounded-lg border border-stone-200 px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
+                                    >
+                                      Rechazar
+                                    </button>
+                                  </>
+                                )}
+                                {tut.status === TutoringStatus.APPROVED && (
+                                  <button
+                                    type="button"
+                                    id={`btn-open-cancel-approved-${tut.id}`}
+                                    onClick={() => setCancellingTutoring(tut)}
+                                    className="inline-flex min-h-11 items-center rounded-lg border border-stone-200 px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
+                                  >
+                                    Cancelar
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          >
+                            <dl className="grid gap-3 text-xs sm:grid-cols-2 xl:grid-cols-3">
+                              <div>
+                                <dt className="font-medium text-stone-500">Docente</dt>
+                                <dd className="mt-0.5 font-semibold text-slate-800">
+                                  {tut.teacherName || teacher?.fullName || 'Por asignar'}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="font-medium text-stone-500">
+                                  {tut.modality === TutoringModality.PRESENCIAL ? 'Espacio' : 'Modalidad'}
+                                </dt>
+                                <dd className="mt-0.5 font-semibold text-slate-800">
+                                  {hasMeetLink ? (
+                                    <a href={tut.space} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brand-700 underline underline-offset-2">
+                                      Abrir Meet <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                                    </a>
+                                  ) : tut.space ? (
+                                    `${tut.space}${tut.block ? ` · Bloque ${tut.block}` : ''}`
+                                  ) : tut.modality === TutoringModality.PRESENCIAL ? (
+                                    'Por asignar'
+                                  ) : (
+                                    'Virtual · Enlace pendiente'
+                                  )}
+                                </dd>
+                              </div>
+                              {tut.details && (
+                                <div className="sm:col-span-2 xl:col-span-3">
+                                  <dt className="font-medium text-stone-500">Detalle de la solicitud</dt>
+                                  <dd className="mt-0.5 max-w-3xl leading-relaxed text-slate-700">{tut.details}</dd>
+                                </div>
+                              )}
+                              {tut.cancelReason && (
+                                <div className="sm:col-span-2 xl:col-span-3">
+                                  <dt className="font-medium text-rose-700">Motivo de cancelación</dt>
+                                  <dd className="mt-0.5 leading-relaxed text-rose-700">{tut.cancelReason}</dd>
+                                </div>
+                              )}
+                            </dl>
+                          </TutoringHistoryCard>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {scopedTutorings.length > tutoringPageSize && (
+                    <nav
+                      aria-label="Paginación de solicitudes"
+                      className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-3 py-3 sm:px-4"
+                    >
+                      <p className="text-xs text-stone-500">
+                        Mostrando {(currentTutoringPage - 1) * tutoringPageSize + 1}–
+                        {Math.min(currentTutoringPage * tutoringPageSize, scopedTutorings.length)} de {scopedTutorings.length}
+                      </p>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Página anterior"
+                          disabled={currentTutoringPage === 1}
+                          onClick={() => setTutoringPage(currentTutoringPage - 1)}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 text-stone-600 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                        </button>
+                        {Array.from({ length: tutoringPageCount }, (_, index) => index + 1).map((page) => (
+                          <button
+                            key={page}
+                            type="button"
+                            aria-label={`Página ${page}`}
+                            aria-current={page === currentTutoringPage ? 'page' : undefined}
+                            onClick={() => setTutoringPage(page)}
+                            className={`inline-flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-xs font-semibold transition-colors ${page === currentTutoringPage ? 'border-brand-700 bg-brand-700 text-white' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'}`}
+                          >
+                            {page}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          aria-label="Página siguiente"
+                          disabled={currentTutoringPage === tutoringPageCount}
+                          onClick={() => setTutoringPage(currentTutoringPage + 1)}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 text-stone-600 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                        </button>
                       </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[10px] font-semibold text-brand-700">{eventType}</span>
-                          <span className="text-xs text-stone-500">@{b.username || 'usuario desconocido'}</span>
-                        </div>
-                        <p className="mt-2 break-words text-sm leading-5 text-slate-800">{b.description}</p>
-                        <p className="mt-2 font-mono text-[11px] text-stone-400">IP de origen · {b.ipAddress || '127.0.0.1'}</p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                    </nav>
+                  )}
+                </section>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: USER MANAGEMENT */}
+        {activeTab === 'users' && (
+          <div className="space-y-3 animate-in fade-in duration-200">
+            <YafaPageHeader
+              icon={<Users aria-hidden="true" className="h-[18px] w-[18px]" />}
+              title="Gestión de estudiantes"
+              subtitle="Consulta y administra perfiles y acceso de estudiantes."
+              right={
+                <button
+                  id="btn-admin-add-user"
+                  onClick={onOpenRegister}
+                  className="inline-flex h-9 items-center gap-2 rounded-md bg-[#11770e] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#0d5c0b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#11770e]"
+                >
+                  <Plus aria-hidden="true" className="w-4 h-4" />
+                  <span>Registrar estudiante</span>
+                </button>
+              }
+            />
+
+            {/* Resumen compacto de cuentas */}
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {[
+                {
+                  label: 'Estudiantes registrados',
+                  value: users.filter((u) => u.role === UserRole.STUDENT).length,
+                },
+                {
+                  label: 'Estudiantes activos',
+                  value: users.filter((u) => u.role === UserRole.STUDENT && u.isActive).length,
+                },
+                {
+                  label: 'Estudiantes inactivos',
+                  value: users.filter((u) => u.role === UserRole.STUDENT && !u.isActive).length,
+                },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-xl border border-stone-200 bg-white px-3 py-2.5"
+                >
+                  <dt className="text-xs font-medium text-stone-500">{item.label}</dt>
+                  <dd className="mt-0.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                    {item.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+
+            {deleteUserSuccess && (
+              <div className="p-3.5 bg-brand-50 border border-brand-200 rounded-xl flex items-center gap-2.5 text-xs text-brand-800 animate-in fade-in">
+                <CheckCircle aria-hidden="true" className="w-4 h-4 text-brand-700 shrink-0" />
+                <span className="font-semibold">{deleteUserSuccess}</span>
+              </div>
             )}
-          </section>
-        </div>
-      )}
+            {editStudentSuccess && (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 p-3.5 text-xs text-brand-800"
+              >
+                <CheckCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {editStudentSuccess}
+              </div>
+            )}
 
+            {/* Directorio con filtros y fichas adaptables */}
+            <section className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+              <div className="border-b border-stone-200 px-3 py-3 sm:px-4">
+                <div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Directorio de estudiantes
+                    </h2>
+                    <p className="mt-0.5 text-xs text-stone-500">
+                      Consulta perfiles estudiantiles y estado de acceso.
+                    </p>
+                  </div>
+                  <p className="text-xs text-stone-500" aria-live="polite">
+                    {filteredUsers.length} resultados
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_auto]">
+                  <label className="relative block">
+                    <span className="sr-only">Buscar usuario por nombre, carnet o correo</span>
+                    <Search
+                      aria-hidden="true"
+                      className="absolute left-3 top-3 h-4 w-4 text-stone-400"
+                    />
+                    <input
+                      id="search-admin-users"
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Buscar por nombre, carnet o correo…"
+                      className="h-10 w-full rounded-lg border border-stone-200 bg-white pl-9 pr-3 text-sm text-slate-900 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                    />
+                  </label>
+                  <CareerSemesterFilter
+                    careers={careers}
+                    selectedCareer={selectedDashCareer}
+                    careerFilter={dashCareerFilter}
+                    semesterFilter={dashSemesterFilter}
+                    onCareerChange={setDashCareerFilter}
+                    onSemesterChange={setDashSemesterFilter}
+                  />
+                </div>
+              </div>
+
+              {filteredUsers.length === 0 ? (
+                <div className="px-5 py-14 text-center">
+                  <Users aria-hidden="true" className="mx-auto h-8 w-8 text-stone-300" />
+                  <p className="mt-3 text-sm font-medium text-slate-700">
+                    No hay cuentas para mostrar
+                  </p>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Prueba cambiando la búsqueda o los filtros académicos.
+                  </p>
+                </div>
+              ) : (
+                <ul className="grid grid-cols-1 gap-2.5 bg-stone-50/60 p-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 sm:p-3">
+                  {filteredUsers.map((u) => {
+                    const roleLabel =
+                      u.role === UserRole.STUDENT
+                        ? 'Estudiante'
+                        : u.role === UserRole.TEACHER
+                          ? 'Docente'
+                          : 'Administrador';
+                    const careerName = u.careerId
+                      ? careers.find((c) => c.id === u.careerId)?.name || u.careerId
+                      : null;
+                    return (
+                      <li
+                        key={u.id}
+                        className="flex min-w-0 flex-col rounded-xl border border-stone-200 bg-white p-3 transition-colors hover:border-stone-300"
+                      >
+                        <div className="flex min-w-0 items-start gap-3">
+                          <UserAvatar
+                            user={u}
+                            size="md"
+                            className="shrink-0 border border-stone-200"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3
+                                className="truncate text-sm font-semibold text-slate-900"
+                                title={u.fullName}
+                              >
+                                {u.fullName}
+                              </h3>
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${u.role === UserRole.STUDENT ? 'border-sky-200 bg-sky-50 text-sky-800' : u.role === UserRole.TEACHER ? 'border-brand-200 bg-brand-50 text-brand-700' : 'border-violet-200 bg-violet-50 text-violet-800'}`}
+                              >
+                                {roleLabel}
+                              </span>
+                            </div>
+                            <p className="mt-1 break-all text-xs text-stone-500">{u.email}</p>
+                          </div>
+                        </div>
+
+                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-stone-100 pt-2.5 text-xs">
+                          <div className="min-w-0">
+                            <dt className="text-stone-500">Carnet / código</dt>
+                            <dd
+                              className="mt-0.5 truncate font-medium text-slate-800"
+                              title={u.account}
+                            >
+                              {u.account || '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-stone-500">Acceso</dt>
+                            <dd
+                              className={`mt-0.5 font-medium ${u.isActive ? 'text-brand-700' : 'text-stone-500'}`}
+                            >
+                              {u.isActive ? 'Activo' : 'Inactivo'}
+                            </dd>
+                          </div>
+                          <div className="col-span-2 min-w-0">
+                            <dt className="text-stone-500">
+                              Carrera{u.role === UserRole.STUDENT ? ' · semestre' : ''}
+                            </dt>
+                            <dd
+                              className="mt-0.5 truncate font-medium text-slate-800"
+                              title={careerName || undefined}
+                            >
+                              {careerName || '—'}
+                              {u.role === UserRole.STUDENT && u.semester
+                                ? ` · Semestre ${u.semester}`
+                                : ''}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {u.id !== currentUser.id && (
+                          <div className="mt-3 flex gap-2 border-t border-stone-100 pt-2.5">
+                            <button
+                              type="button"
+                              onClick={() => openStudentEditor(u)}
+                              aria-label={`Editar información de ${u.fullName}`}
+                              className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-2.5 text-[11px] font-semibold text-brand-800 transition-colors hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                            >
+                              <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                              Editar
+                            </button>
+                            <button
+                              id={`btn-toggle-user-${u.id}`}
+                              onClick={() => handleToggleUserActive(u.id)}
+                              className={`min-h-9 flex-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 ${u.isActive ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100'}`}
+                            >
+                              {u.isActive ? 'Desactivar acceso' : 'Activar acceso'}
+                            </button>
+                            <button
+                              id={`btn-delete-user-${u.id}`}
+                              onClick={() => {
+                                setDeletingUser(u);
+                                setDeleteUserError(null);
+                              }}
+                              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-danger-border hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
+                              title={
+                                u.role === UserRole.STUDENT
+                                  ? 'Eliminar estudiante definitivamente'
+                                  : 'Eliminar usuario'
+                              }
+                              aria-label={`Eliminar cuenta de ${u.fullName}`}
+                            >
+                              <Trash2 aria-hidden="true" className="h-4 w-4" />
+                              <span>Eliminar</span>
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 4: BINNACLE */}
+        {activeTab === 'binnacle' && (
+          <div className="space-y-3 animate-in fade-in duration-200">
+            <YafaPageHeader
+              icon={<ShieldCheck aria-hidden="true" className="h-[18px] w-[18px]" />}
+              title="Bitácora de auditoría"
+              subtitle="Actividad académica y administrativa registrada en la plataforma."
+              right={
+                <span className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-600">
+                  {binnacle.length} eventos · página {currentBinnaclePage} de {binnaclePageCount}
+                </span>
+              }
+            />
+
+            <section className="space-y-4">
+              <div className="flex flex-col gap-1 rounded-xl border border-stone-200 bg-white px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">Actividad reciente</h2>
+                  <p className="mt-0.5 text-xs text-stone-500">
+                    Cada registro conserva fecha, responsable, descripción y origen.
+                  </p>
+                </div>
+                <span className="text-xs text-stone-500">Más recientes primero</span>
+              </div>
+
+              {binnacle.length === 0 ? (
+                <div className="px-5 py-14 text-center">
+                  <ShieldCheck aria-hidden="true" className="mx-auto h-8 w-8 text-stone-300" />
+                  <p className="mt-3 text-sm font-medium text-slate-700">
+                    Aún no hay actividad registrada
+                  </p>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Los eventos aparecerán aquí cuando se realicen acciones en la plataforma.
+                  </p>
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {visibleBinnacleEntries.map((b) => {
+                    const eventType = b.typeEvent || (b as any).eventType || 'Evento';
+                    const dateStr = b.dateEvent || (b as any).date || '';
+                    const hourStr = b.hourEvent || (b as any).hour || (b as any).time || '';
+
+                    const formattedDate = formatDateLabel(dateStr, '');
+                    const formattedHour = formatScheduleLabel(hourStr);
+
+                    return (
+                      <li
+                        key={b.id}
+                        className="grid gap-2.5 rounded-xl border border-stone-200 bg-white p-3 transition-colors hover:border-stone-300 sm:grid-cols-[130px_minmax(0,1fr)] sm:p-4"
+                      >
+                        <div className="flex items-center gap-2 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600 sm:items-start sm:px-3 sm:py-2.5">
+                          <Calendar
+                            aria-hidden="true"
+                            className="h-4 w-4 shrink-0 text-stone-400"
+                          />
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:block">
+                            <p className="font-medium text-slate-700">
+                              {formattedDate || 'Fecha sin registrar'}
+                            </p>
+                              {formattedHour && (
+                              <p className="font-mono text-[11px] text-stone-500 sm:mt-1">
+                                  {formattedHour}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[10px] font-semibold text-brand-700">
+                              {eventType}
+                            </span>
+                            <span className="text-xs text-stone-500">
+                              @{b.username || 'usuario desconocido'}
+                            </span>
+                          </div>
+                          <p className="mt-2 break-words text-sm leading-5 text-slate-800">
+                            {b.description}
+                          </p>
+                          <p className="mt-2 font-mono text-[11px] text-stone-400">
+                            IP de origen · {b.ipAddress || '127.0.0.1'}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {binnacle.length > binnaclePageSize && (
+                <nav
+                  aria-label="Paginación de auditoría"
+                  className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-3 py-3 sm:px-4"
+                >
+                  <p className="text-xs text-stone-500">
+                    Mostrando {(currentBinnaclePage - 1) * binnaclePageSize + 1}–
+                    {Math.min(currentBinnaclePage * binnaclePageSize, binnacle.length)} de {binnacle.length}
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Página anterior"
+                      disabled={currentBinnaclePage === 1}
+                      onClick={() => setBinnaclePage(currentBinnaclePage - 1)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 text-stone-600 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                    {Array.from({ length: binnaclePageCount }, (_, index) => index + 1).map((page) => (
+                      <button
+                        key={page}
+                        type="button"
+                        aria-label={`Página ${page}`}
+                        aria-current={page === currentBinnaclePage ? 'page' : undefined}
+                        onClick={() => setBinnaclePage(page)}
+                        className={`inline-flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-xs font-semibold transition-colors ${page === currentBinnaclePage ? 'border-brand-700 bg-brand-700 text-white' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'}`}
+                      >
+                        {page}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-label="Página siguiente"
+                      disabled={currentBinnaclePage === binnaclePageCount}
+                      onClick={() => setBinnaclePage(currentBinnaclePage + 1)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 text-stone-600 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                  </div>
+                </nav>
+              )}
+            </section>
+          </div>
+        )}
       </div>
 
       {/* MODAL: APPROVE TUTORING */}
       {approvingTutoring && (
         <div
           id="modal-approve-backdrop"
-          onClick={(event) => { if (event.target === event.currentTarget) setApprovingTutoring(null); }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setApprovingTutoring(null);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
         >
           <div
@@ -1574,7 +2538,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
           >
             <div className="px-5 py-4 bg-brand-50 border-b border-brand-100 flex items-center justify-between">
-              <h3 id="modal-approve-title" className="font-bold text-brand-900 text-sm flex items-center gap-1.5">
+              <h3
+                id="modal-approve-title"
+                className="font-bold text-brand-900 text-sm flex items-center gap-1.5"
+              >
                 <Check aria-hidden="true" className="w-4 h-4 text-brand-700" />
                 Aprobar y Programar Tutoría {approvingTutoring.code}
               </h3>
@@ -1592,18 +2559,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 space-y-1">
                 <div className="font-semibold text-slate-800">{approvingTutoring.subject}</div>
                 <div className="text-slate-600">
-                  Estudiante: {approvingTutoring.petitionerStudentName} ({approvingTutoring.petitionerAccount})
+                  Estudiante: {approvingTutoring.petitionerStudentName} (
+                  {approvingTutoring.petitionerAccount})
                 </div>
                 <div className="text-slate-600">Docente: {approvingTutoring.teacherName}</div>
                 <div className="flex items-center gap-2 pt-1 text-slate-700">
                   <span className="font-bold text-slate-900 flex items-center gap-1">
                     <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-brand-700" />
-                    {formatTutoringDateTime(approvingTutoring.reservDate, approvingTutoring.scheduleLabel, approvingTutoring.reservTime).formattedDate}
+                    {
+                      formatTutoringDateTime(
+                        approvingTutoring.reservDate,
+                        approvingTutoring.scheduleLabel,
+                        approvingTutoring.reservTime
+                      ).formattedDate
+                    }
                   </span>
                   <span className="text-slate-300">•</span>
                   <span className="font-semibold text-brand-700 flex items-center gap-1 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded-md">
                     <Clock aria-hidden="true" className="w-3 h-3" />
-                    {approvingTutoring.reservTime || approvingTutoring.scheduleLabel}
+                    {formatScheduleLabel(approvingTutoring.reservTime || approvingTutoring.scheduleLabel)}
                   </span>
                 </div>
                 <div className="text-slate-700 font-medium pt-0.5">
@@ -1625,7 +2599,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {approvingTutoring.modality === TutoringModality.PRESENCIAL ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
-                      <label htmlFor="input-approve-classroom" className="mb-1 block text-xs font-medium text-slate-700">Aula o salón</label>
+                      <label
+                        htmlFor="input-approve-classroom"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
+                        Aula o salón
+                      </label>
                       <input
                         id="input-approve-classroom"
                         type="text"
@@ -1638,7 +2617,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       />
                     </div>
                     <div>
-                      <label htmlFor="input-approve-block" className="mb-1 block text-xs font-medium text-slate-700">Bloque o edificio</label>
+                      <label
+                        htmlFor="input-approve-block"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
+                        Bloque o edificio
+                      </label>
                       <input
                         id="input-approve-block"
                         type="text"
@@ -1653,22 +2637,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 ) : (
                   <div>
-                    <label htmlFor="input-approve-link" className="mb-1 block text-xs font-medium text-slate-700">Enlace de videollamada</label>
-                  <input
-                    id="input-approve-link"
-                    type="url"
-                    value={assignedSpace}
-                    onChange={(e) => setAssignedSpace(e.target.value)}
-                    required
-                    placeholder="Enlace de videollamada (Google Meet, Zoom, etc.)"
-                    className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
-                  />
+                    <label
+                      htmlFor="input-approve-link"
+                      className="mb-1 block text-xs font-medium text-slate-700"
+                    >
+                      Enlace de videollamada
+                    </label>
+                    <input
+                      id="input-approve-link"
+                      type="url"
+                      value={assignedSpace}
+                      onChange={(e) => setAssignedSpace(e.target.value)}
+                      required
+                      placeholder="Enlace de videollamada (Google Meet, Zoom, etc.)"
+                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                    />
                   </div>
                 )}
               </div>
 
               {approvalError && (
-                <div role="alert" className="p-2.5 bg-danger-soft border border-danger-border text-danger rounded-lg text-xs">
+                <div
+                  role="alert"
+                  className="p-2.5 bg-danger-soft border border-danger-border text-danger rounded-lg text-xs"
+                >
                   {approvalError}
                 </div>
               )}
@@ -1699,7 +2691,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {cancellingTutoring && (
         <div
           id="modal-cancel-backdrop"
-          onClick={(event) => { if (event.target === event.currentTarget) setCancellingTutoring(null); }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setCancellingTutoring(null);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
         >
           <div
@@ -1710,7 +2704,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
           >
             <div className="px-5 py-4 bg-danger-soft border-b border-danger-border flex items-center justify-between">
-              <h3 id="modal-cancel-title" className="font-bold text-danger text-sm flex items-center gap-1.5">
+              <h3
+                id="modal-cancel-title"
+                className="font-bold text-danger text-sm flex items-center gap-1.5"
+              >
                 <Ban aria-hidden="true" className="w-4 h-4 text-danger" />
                 Cancelar Solicitud {cancellingTutoring.code}
               </h3>
@@ -1727,21 +2724,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <form onSubmit={handleCancel} className="p-5 space-y-4 text-xs">
               <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 space-y-1">
                 <div className="text-slate-600">
-                  Alumno: {cancellingTutoring.petitionerStudentName} | Docente: {cancellingTutoring.teacherName}
+                  Alumno: {cancellingTutoring.petitionerStudentName} | Docente:{' '}
+                  {cancellingTutoring.teacherName}
                 </div>
                 <div className="flex items-center gap-2 pt-1 text-slate-500 text-[11px]">
                   <span>
-                    Fecha: <strong>{formatTutoringDateTime(cancellingTutoring.reservDate, cancellingTutoring.scheduleLabel, cancellingTutoring.reservTime).formattedDate}</strong>
+                    Fecha:{' '}
+                    <strong>
+                      {
+                        formatTutoringDateTime(
+                          cancellingTutoring.reservDate,
+                          cancellingTutoring.scheduleLabel,
+                          cancellingTutoring.reservTime
+                        ).formattedDate
+                      }
+                    </strong>
                   </span>
                   <span>•</span>
                   <span>
-                    Horario: <strong>{cancellingTutoring.reservTime || cancellingTutoring.scheduleLabel}</strong>
+                    Horario:{' '}
+                    <strong>
+                      {formatScheduleLabel(cancellingTutoring.reservTime || cancellingTutoring.scheduleLabel)}
+                    </strong>
                   </span>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="input-cancel-reason" className="block font-semibold text-slate-700 mb-1">
+                <label
+                  htmlFor="input-cancel-reason"
+                  className="block font-semibold text-slate-700 mb-1"
+                >
                   Motivo de Cancelación o Rechazo (Obligatorio)
                 </label>
                 <textarea
@@ -1757,7 +2770,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {cancelError && (
-                <div role="alert" className="p-2.5 bg-danger-soft border border-danger-border text-danger rounded-lg text-xs">
+                <div
+                  role="alert"
+                  className="p-2.5 bg-danger-soft border border-danger-border text-danger rounded-lg text-xs"
+                >
                   {cancelError}
                 </div>
               )}
@@ -1785,10 +2801,159 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
 
       {/* MODAL: DELETE USER (STUDENT / TEACHER) */}
+      {editingStudent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-xs"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !editStudentLoading)
+              setEditingStudent(null);
+          }}
+        >
+          <form
+            onSubmit={handleUpdateStudent}
+            className="my-auto w-[92vw] max-w-[34rem] max-h-[84vh] space-y-3 overflow-y-auto rounded-2xl border border-stone-200 bg-white p-0 shadow-2xl"
+            aria-labelledby="edit-student-title"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-stone-100 pb-4">
+              <div>
+                <h2 id="edit-student-title" className="text-lg font-bold text-slate-900">
+                  Editar estudiante
+                </h2>
+                <p className="mt-1 text-sm text-stone-500">
+                  Actualiza sus datos de contacto y académicos.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={editStudentLoading}
+                onClick={() => setEditingStudent(null)}
+                aria-label="Cerrar edición"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-brand-700"
+              >
+                <X aria-hidden="true" className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1.5 text-sm font-medium text-slate-700 sm:col-span-2">
+                Nombre completo
+                <input
+                  required
+                  minLength={3}
+                  maxLength={150}
+                  value={studentDraft.fullName}
+                  onChange={(event) =>
+                    setStudentDraft({ ...studentDraft, fullName: event.target.value })
+                  }
+                  className="h-10 w-full rounded-lg border border-stone-300 px-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium text-slate-700">
+                Correo electrónico
+                <input
+                  required
+                  type="email"
+                  value={studentDraft.email}
+                  onChange={(event) =>
+                    setStudentDraft({ ...studentDraft, email: event.target.value })
+                  }
+                  className="h-10 w-full rounded-lg border border-stone-300 px-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium text-slate-700">
+                Carnet
+                <input
+                  maxLength={50}
+                  value={studentDraft.account}
+                  onChange={(event) =>
+                    setStudentDraft({ ...studentDraft, account: event.target.value })
+                  }
+                  className="h-11 w-full rounded-lg border border-stone-300 px-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium text-slate-700">
+                Carrera
+                <select
+                  required
+                  value={studentDraft.careerId}
+                  onChange={(event) =>
+                    setStudentDraft({
+                      ...studentDraft,
+                      careerId: event.target.value,
+                      semester: '0',
+                    })
+                  }
+                  className="h-10 w-full rounded-lg border border-stone-300 bg-white px-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                >
+                  <option value="">Selecciona una carrera</option>
+                  {careers
+                    .filter((career) => career.isActive || career.id === studentDraft.careerId)
+                    .map((career) => (
+                      <option key={career.id} value={career.id}>
+                        {career.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="space-y-1.5 text-sm font-medium text-slate-700">
+                Semestre
+                <select
+                  value={studentDraft.semester}
+                  onChange={(event) =>
+                    setStudentDraft({ ...studentDraft, semester: event.target.value })
+                  }
+                  className="h-10 w-full rounded-lg border border-stone-300 bg-white px-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                >
+                  <option value="0">Sin especificar</option>
+                  {Array.from(
+                    {
+                      length:
+                        careers.find((career) => career.id === studentDraft.careerId)
+                          ?.numberOfSemesters || 10,
+                    },
+                    (_, index) => index + 1
+                  ).map((semester) => (
+                    <option key={semester} value={semester}>
+                      Semestre {semester}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {editStudentError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-danger-border bg-danger-soft p-3 text-sm text-danger"
+              >
+                {editStudentError}
+              </div>
+            )}
+            <div className="flex flex-col-reverse gap-2 border-t border-stone-100 px-4 pb-4 pt-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={editStudentLoading}
+                onClick={() => setEditingStudent(null)}
+                className="min-h-10 rounded-lg border border-stone-300 px-4 text-sm font-semibold text-slate-700 hover:bg-stone-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={editStudentLoading}
+                className="min-h-10 rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
+              >
+                {editStudentLoading ? 'Guardando…' : 'Guardar cambios'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {deletingUser && (
         <div
           id="modal-delete-user-backdrop"
-          onClick={(event) => { if (event.target === event.currentTarget && !deleteUserLoading) setDeletingUser(null); }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !deleteUserLoading) setDeletingUser(null);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
         >
           <div
@@ -1799,7 +2964,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <h3 className="font-bold text-danger text-sm flex items-center gap-2">
                 <Trash2 aria-hidden="true" className="w-4 h-4 text-danger" />
                 <span>
-                  Confirmar Eliminación de {deletingUser.role === UserRole.STUDENT ? 'Estudiante' : 'Usuario'}
+                  Confirmar Eliminación de{' '}
+                  {deletingUser.role === UserRole.STUDENT ? 'Estudiante' : 'Usuario'}
                 </span>
               </h3>
               <button
@@ -1825,20 +2991,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span>•</span>
                   <span>@{deletingUser.username}</span>
                   <span>•</span>
-                  <span className="capitalize font-semibold text-slate-700">{deletingUser.role}</span>
+                  <span className="capitalize font-semibold text-slate-700">
+                    {deletingUser.role}
+                  </span>
                 </div>
                 <div className="text-slate-500">{deletingUser.email}</div>
               </div>
 
               {deleteUserError && (
-                <div id="alert-delete-user-error" role="alert" className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger">
+                <div
+                  id="alert-delete-user-error"
+                  role="alert"
+                  className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger"
+                >
                   <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{deleteUserError}</span>
                 </div>
               )}
 
               <div className="p-2.5 bg-warning-soft border border-warning-border rounded-lg text-[11px] text-amber-800">
-                Esta acción removerá de forma irreversible al usuario. No se puede eliminar a un usuario que tenga solicitudes de tutorías activas (pendientes, aprobadas o en curso).
+                Esta acción removerá de forma irreversible al usuario. No se puede eliminar a un
+                usuario que tenga solicitudes de tutorías activas (pendientes, aprobadas o en
+                curso).
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -1910,7 +3084,14 @@ const CareerSemesterFilter: React.FC<{
   semesterFilter: string;
   onCareerChange: (v: string) => void;
   onSemesterChange: (v: string) => void;
-}> = ({ careers, selectedCareer, careerFilter, semesterFilter, onCareerChange, onSemesterChange }) => (
+}> = ({
+  careers,
+  selectedCareer,
+  careerFilter,
+  semesterFilter,
+  onCareerChange,
+  onSemesterChange,
+}) => (
   <div className="flex items-center gap-2 text-xs flex-wrap sm:flex-nowrap">
     <select
       id="dash-filter-career"

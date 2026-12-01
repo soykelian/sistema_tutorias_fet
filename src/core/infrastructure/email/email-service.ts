@@ -1,8 +1,17 @@
 import nodemailer, { Transporter } from 'nodemailer';
 
-const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (char) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-}[char]!));
+const escapeHtml = (value: string): string =>
+  value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]!
+  );
 
 export interface EmailOptions {
   to: string;
@@ -45,8 +54,8 @@ export class EmailService {
           secure,
           auth: {
             user,
-            pass
-          }
+            pass,
+          },
         });
         this.isConfigured = true;
         console.log(`✅ [FET Email Service] Servidor SMTP configurado: ${host}:${port} (${user})`);
@@ -58,7 +67,9 @@ export class EmailService {
     } else {
       // Modo desarrollo / simulación
       this.isConfigured = false;
-      console.log('💡 [FET Email Service] Modo simulación activo (SMTP no configurado en .env). Los correos se registrarán en bitácora/consola.');
+      console.log(
+        '💡 [FET Email Service] Modo simulación activo (SMTP no configurado en .env). Los correos se registrarán en bitácora/consola.'
+      );
     }
   }
 
@@ -71,16 +82,21 @@ export class EmailService {
           from: sender,
           to: options.to,
           subject: options.subject,
-          html: options.html
+          html: options.html,
         });
         console.log(`📧 [FET Email Service] Correo enviado exitosamente vía SMTP a: ${options.to}`);
         return true;
       } catch (err: any) {
-        console.error(`❌ [FET Email Service] Error enviando correo vía SMTP a ${options.to}:`, err.message);
+        console.error(
+          `❌ [FET Email Service] Error enviando correo vía SMTP a ${options.to}:`,
+          err.message
+        );
         return false;
       }
     } else {
-      console.log(`📨 [FET Email Service SIMULADO] Destino: ${options.to} | Asunto: ${options.subject}`);
+      console.log(
+        `📨 [FET Email Service SIMULADO] Destino: ${options.to} | Asunto: ${options.subject}`
+      );
       return true;
     }
   }
@@ -88,7 +104,11 @@ export class EmailService {
   /**
    * Envía el correo con enlace o token de recuperación de contraseña.
    */
-  public async sendPasswordResetEmail(email: string, fullName: string, resetToken: string): Promise<void> {
+  public async sendPasswordResetEmail(
+    email: string,
+    fullName: string,
+    resetToken: string
+  ): Promise<void> {
     const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
     const resetUrl = `${frontendUrl}#action=reset-password&token=${encodeURIComponent(resetToken)}`;
     const safeName = escapeHtml(fullName);
@@ -130,14 +150,24 @@ export class EmailService {
     await this.sendMail({
       to: email,
       subject: 'Restablecimiento de Contraseña - Tutorías FET',
-      html
+      html,
     });
+    if (!this.configured && process.env.NODE_ENV === 'development') {
+      console.log(`[FET Email Service SIMULADO] Enlace local de recuperación: ${resetUrl}`);
+    }
   }
 
   /**
    * Notificación al docente sobre una nueva solicitud de tutoría.
    */
-  public async notifyNewTutoringRequest(teacherEmail: string, teacherName: string, studentName: string, subject: string, date: string, hour: string): Promise<void> {
+  public async notifyNewTutoringRequest(
+    teacherEmail: string,
+    teacherName: string,
+    studentName: string,
+    subject: string,
+    date: string,
+    hour: string
+  ): Promise<void> {
     const safeTeacher = escapeHtml(teacherName);
     const safeStudent = escapeHtml(studentName);
     const safeSubject = escapeHtml(subject);
@@ -160,14 +190,20 @@ export class EmailService {
     await this.sendMail({
       to: teacherEmail,
       subject: `Nueva Solicitud de Tutoría: ${subject} - ${studentName}`,
-      html
+      html,
     });
   }
 
   /**
    * Notificación al estudiante sobre la confirmación de su tutoría.
    */
-  public async notifyTutoringApproved(studentEmail: string, studentName: string, teacherName: string, subject: string, space: string): Promise<void> {
+  public async notifyTutoringApproved(
+    studentEmail: string,
+    studentName: string,
+    teacherName: string,
+    subject: string,
+    space: string
+  ): Promise<void> {
     const safeStudent = escapeHtml(studentName);
     const safeTeacher = escapeHtml(teacherName);
     const safeSubject = escapeHtml(subject);
@@ -180,7 +216,7 @@ export class EmailService {
         <div style="background-color: #f8fafc; padding: 16px; border-left: 4px solid #059669; border-radius: 4px; margin: 18px 0;">
           <p style="margin: 4px 0;"><strong>Lugar / Enlace:</strong> ${safeSpace}</p>
         </div>
-        <p>Recuerda presentarte puntualmente o conectarte al enlace provisto. Al finalizar la sesión, recuerda calificar el servicio en tu panel.</p>
+        <p>Recuerda presentarte puntualmente o conectarte al enlace provisto.</p>
         <p style="font-size: 12px; color: #64748b; margin-top: 30px;">Fundación Escuela Tecnológica de Neiva - FET</p>
       </div>
     `;
@@ -188,8 +224,37 @@ export class EmailService {
     await this.sendMail({
       to: studentEmail,
       subject: `Tutoría Aprobada: ${subject}`,
-      html
+      html,
     });
+  }
+
+  public async sendEmailVerificationEmail(
+    email: string,
+    fullName: string,
+    verificationToken: string
+  ): Promise<void> {
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const verificationUrl = `${frontendUrl}#action=verify-email&token=${encodeURIComponent(verificationToken)}`;
+    const safeName = escapeHtml(fullName);
+    const safeUrl = escapeHtml(verificationUrl);
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 25px; border: 1px solid #e2e8f0; border-radius: 12px;">
+        <h2 style="color: #059669;">Verifica tu correo institucional</h2>
+        <p>Hola, <strong>${safeName}</strong>:</p>
+        <p>Confirma que tienes acceso a este correo para activar tu cuenta de Tutorías FET.</p>
+        <p><a href="${safeUrl}">Verificar correo</a></p>
+        <p style="font-size: 12px; color: #64748b;">El enlace vence en 24 horas. Si no solicitaste esta cuenta, ignora este mensaje.</p>
+      </div>
+    `;
+    const sent = await this.sendMail({
+      to: email,
+      subject: 'Verifica tu correo institucional - Tutorías FET',
+      html,
+    });
+    if (!sent) throw new Error('No se pudo enviar el correo de verificación.');
+    if (!this.configured && process.env.NODE_ENV === 'development') {
+      console.log(`[FET Email Service SIMULADO] Enlace local de verificación: ${verificationUrl}`);
+    }
   }
 }
 

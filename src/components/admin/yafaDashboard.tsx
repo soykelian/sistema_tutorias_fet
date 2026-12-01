@@ -46,18 +46,21 @@ export const YafaPageHeader: React.FC<{
   subtitle?: string;
   right?: React.ReactNode;
 }> = ({ icon, title, subtitle, right }) => (
-  <div className="rounded-xl border border-[#e2e6e2] bg-white px-4 py-3 sm:px-5">
-    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <div className="rounded-xl border border-[var(--ui-border)] bg-white px-4 py-4 shadow-[var(--ui-shadow-rest)] sm:px-5">
+    <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-3">
-        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#edf6ec] text-[#11770e]">
+        <span
+          aria-hidden="true"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#edf6ec] text-[#11770e]"
+        >
           {icon}
         </span>
         <div className="min-w-0">
-          <h2 className="truncate text-base font-semibold tracking-tight text-[#202820] leading-tight">
+          <h2 className="truncate text-lg font-bold tracking-tight leading-tight text-[#202820] sm:text-xl">
             {title}
           </h2>
           {subtitle && (
-            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-[#687168]">{subtitle}</p>
+            <p className="mt-1 line-clamp-2 text-sm leading-snug text-[#5f6368]">{subtitle}</p>
           )}
         </div>
       </div>
@@ -80,16 +83,16 @@ export const YafaCard: React.FC<{
 }> = ({ title, subtitle, action, accent, children, summary }) => (
   <section
     aria-label={title}
-    className="overflow-hidden rounded-xl border border-[#e2e6e2] bg-white"
+    className="overflow-hidden rounded-xl border border-[var(--ui-border)] bg-white shadow-[var(--ui-shadow-rest)]"
   >
-    <div className="flex items-start justify-between gap-3 border-b border-[#edf0ed] px-4 py-3 sm:px-5">
+    <div className="flex items-start justify-between gap-3 border-b border-[var(--ui-divider)] px-4 py-4 sm:px-5">
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold leading-tight text-[#202820]">{title}</h3>
-        {subtitle && <p className="mt-0.5 text-xs leading-snug text-[#687168]">{subtitle}</p>}
+        <h3 className="text-base font-semibold leading-tight text-[#202124]">{title}</h3>
+        {subtitle && <p className="mt-1 text-sm leading-snug text-[#5f6368]">{subtitle}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
-    <div className="px-4 py-4 sm:px-5">{children}</div>
+    <div className="px-4 py-5 sm:px-5">{children}</div>
     {summary && <p className="sr-only">{summary}</p>}
   </section>
 );
@@ -108,10 +111,14 @@ export const YafaKpiCard: React.FC<{
   const [open, setOpen] = useState(false);
   const a = YAFA_ACCENTS[accent];
   return (
-    <article className="min-w-0 overflow-hidden rounded-xl border border-[#e2e6e2] bg-white">
-      <div className="flex min-h-[112px] flex-col gap-2.5 p-4">
+    <article className="min-w-0 overflow-hidden rounded-xl border border-[var(--ui-border)] bg-white shadow-[var(--ui-shadow-rest)] transition-shadow duration-200 hover:shadow-[var(--ui-shadow-hover)]">
+      <div className="flex min-h-[124px] flex-col gap-3 p-4 sm:p-5">
         <div className="relative flex items-center gap-2">
-          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: a.strong }} />
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{ backgroundColor: a.strong }}
+          />
           <button
             type="button"
             aria-describedby={tipId}
@@ -139,7 +146,7 @@ export const YafaKpiCard: React.FC<{
           )}
         </div>
         <div aria-hidden="true" className="h-px w-full bg-[#edf0ed]" />
-        <div className="text-2xl font-semibold leading-none tabular-nums text-[#202820]">
+        <div className="text-3xl font-bold leading-none tracking-tight tabular-nums text-[#202124]">
           {value}
         </div>
         {comparison && <div className="text-[11px] leading-snug text-[#687168]">{comparison}</div>}
@@ -179,7 +186,11 @@ export const YafaStatus: React.FC<{
 }> = ({ dot, label, icon }) => (
   <span className="inline-flex items-center gap-1.5 text-xs text-[#3c4043] whitespace-nowrap">
     {icon ?? (
-      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: dot }} />
+      <span
+        aria-hidden="true"
+        className="w-1.5 h-1.5 rounded-full shrink-0"
+        style={{ backgroundColor: dot }}
+      />
     )}
     <span>{label}</span>
   </span>

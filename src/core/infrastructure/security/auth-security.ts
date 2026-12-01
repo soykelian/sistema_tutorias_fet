@@ -6,7 +6,9 @@ import { User, UserRole } from '../../types';
 const SALT_ROUNDS = 12;
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
-  throw new Error('JWT_SECRET no está definido. Configúralo en tu archivo .env antes de iniciar el servidor.');
+  throw new Error(
+    'JWT_SECRET no está definido. Configúralo en tu archivo .env antes de iniciar el servidor.'
+  );
 }
 // Sesión corta (2h) + refresh deslizante vía /api/auth/refresh
 const JWT_EXPIRATION = '2h';
@@ -94,21 +96,26 @@ function getTokenFromCookies(req: Request): string | null {
 const PUBLIC_AUTH_ENTRY_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
+  '/api/auth/verify-email',
+  '/api/auth/resend-verification',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
-  '/api/auth/logout'
+  '/api/auth/logout',
 ]);
 
 export function isPublicAuthEntryRequest(req: Request): boolean {
   return req.method === 'POST' && PUBLIC_AUTH_ENTRY_PATHS.has(req.path);
 }
 
-export function verifyTokenMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export function verifyTokenMiddleware(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) {
   const authHeader = req.headers.authorization;
   const cookieToken = getTokenFromCookies(req);
-  const token = authHeader && authHeader.startsWith('Bearer ')
-    ? authHeader.substring(7)
-    : cookieToken;
+  const token =
+    authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : cookieToken;
   if (token) {
     try {
       const decoded = jwt.verify(token, JWT_SECRET) as AuthTokenPayload;
@@ -126,7 +133,10 @@ export function verifyTokenMiddleware(req: AuthenticatedRequest, res: Response, 
       }
       return res.status(401).json({
         success: false,
-        error: { code: 'INVALID_OR_EXPIRED_TOKEN', message: 'Sesión expirada o token inválido. Por favor inicia sesión nuevamente.' }
+        error: {
+          code: 'INVALID_OR_EXPIRED_TOKEN',
+          message: 'Sesión expirada o token inválido. Por favor inicia sesión nuevamente.',
+        },
       });
     }
   }
@@ -142,7 +152,10 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   if (!req.user) {
     return res.status(401).json({
       success: false,
-      error: { code: 'UNAUTHORIZED', message: 'Se requiere inicio de sesión para acceder a este recurso.' }
+      error: {
+        code: 'UNAUTHORIZED',
+        message: 'Se requiere inicio de sesión para acceder a este recurso.',
+      },
     });
   }
   if (req.user.mustChangePassword) {
@@ -150,8 +163,8 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
       success: false,
       error: {
         code: 'PASSWORD_CHANGE_REQUIRED',
-        message: 'Debe cambiar su contraseña temporal antes de continuar.'
-      }
+        message: 'Debe cambiar su contraseña temporal antes de continuar.',
+      },
     });
   }
   next();
@@ -165,14 +178,20 @@ export function requireRole(...allowedRoles: UserRole[]) {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        error: { code: 'UNAUTHORIZED', message: 'Se requiere inicio de sesión para acceder a este recurso.' }
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Se requiere inicio de sesión para acceder a este recurso.',
+        },
       });
     }
 
     if (!allowedRoles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        error: { code: 'FORBIDDEN', message: 'No tienes los permisos requeridos para ejecutar esta acción.' }
+        error: {
+          code: 'FORBIDDEN',
+          message: 'No tienes los permisos requeridos para ejecutar esta acción.',
+        },
       });
     }
     if (req.user.mustChangePassword) {
@@ -180,8 +199,8 @@ export function requireRole(...allowedRoles: UserRole[]) {
         success: false,
         error: {
           code: 'PASSWORD_CHANGE_REQUIRED',
-          message: 'Debe cambiar su contraseña temporal antes de continuar.'
-        }
+          message: 'Debe cambiar su contraseña temporal antes de continuar.',
+        },
       });
     }
     next();

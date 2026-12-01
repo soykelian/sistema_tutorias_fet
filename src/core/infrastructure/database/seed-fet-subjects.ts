@@ -16,7 +16,10 @@ const CURRICULA: CurriculumSeeds[] = [
   { careerName: 'Ingeniería Eléctrica', subjects: INITIAL_FET_SUBJECTS_ELECTRICAL },
   { careerName: 'Ingeniería Ambiental', subjects: INITIAL_FET_SUBJECTS_ENVIRONMENTAL },
   { careerName: 'Ingeniería de Alimentos', subjects: INITIAL_FET_SUBJECTS_FOOD },
-  { careerName: 'Administración de la Seguridad y Salud en el Trabajo', subjects: INITIAL_FET_SUBJECTS_SST }
+  {
+    careerName: 'Administración de la Seguridad y Salud en el Trabajo',
+    subjects: INITIAL_FET_SUBJECTS_SST,
+  },
 ];
 
 export async function seedCurriculums(): Promise<void> {

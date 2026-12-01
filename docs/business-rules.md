@@ -49,7 +49,7 @@ Una tutoría transita exclusivamente por los siguientes estados:
 - De `-1` a `3`: Cancelación/Denegación por parte del Administrador especificando la razón, o cancelación preventiva del solicitante.
 - Una convocatoria creada por el docente se publica directamente en `APPROVED` tras validar horario y aula/enlace.
 - Una tutoría individual dirigida por un docente se publica en `APPROVED` tras validar estudiante, disponibilidad, horario y aula/enlace.
-- Un estudiante puede cancelar su solicitud pendiente. Si ya está aprobada, puede cancelarla respetando el plazo mínimo configurable (`CANCELLATION_MIN_NOTICE_HOURS`, 24 horas por defecto). Si es una tutoría grupal y hay otros participantes inscritos, el solicitante se retira, se notifica al docente y la sesión continúa para los demás.
+- El estudiante solicitante puede cancelar una tutoría pendiente o aprobada sin un plazo mínimo de anticipación. Si es grupal y hay otros participantes inscritos, el solicitante se retira, se notifica al docente y la sesión continúa para los demás.
 - De `1` a `0`: Solo el Docente asignado el día programado.
 - De `0` a `2`: Solo el Docente asignado al concluir la sesión. Se registra la hora exacta de culminación.
 - No se permiten transiciones inversas (por ejemplo, de `2` a `1` o de `3` a `0`).

@@ -7,7 +7,7 @@ export const FET_ELECTRICAL_ENGINEERING_CURRICULUM: FetSubjectItem[] = [
   // 1 SEMESTRE
   { semester: 1, name: 'Matemáticas I', code: code(1, 1), credits: 2 },
   { semester: 1, name: 'Introducción a la I. Eléctrica', code: code(1, 2), credits: 2 },
-  { semester: 1, name: 'Herramientas TIC\'s', code: code(1, 3), credits: 2 },
+  { semester: 1, name: "Herramientas TIC's", code: code(1, 3), credits: 2 },
   { semester: 1, name: 'Dibujo Técnico', code: code(1, 4), credits: 2 },
   { semester: 1, name: 'Legislación Eléctrica', code: code(1, 5), credits: 2 },
   { semester: 1, name: 'Identidad FET', code: code(1, 6), credits: 2 },
@@ -26,7 +26,12 @@ export const FET_ELECTRICAL_ENGINEERING_CURRICULUM: FetSubjectItem[] = [
   // 3 SEMESTRE
   { semester: 3, name: 'Física II', code: code(3, 1), credits: 2 },
   { semester: 3, name: 'Algoritmos y Programación', code: code(3, 2), credits: 2 },
-  { semester: 3, name: 'Principios Básicos de Mantenimiento Eléctrico', code: code(3, 3), credits: 3 },
+  {
+    semester: 3,
+    name: 'Principios Básicos de Mantenimiento Eléctrico',
+    code: code(3, 3),
+    credits: 3,
+  },
   { semester: 3, name: 'Instalaciones de Uso Final I TP', code: code(3, 4), credits: 4 },
   { semester: 3, name: 'Electiva I', code: code(3, 5), credits: 2 },
   { semester: 3, name: 'Metodología de la Investigación', code: code(3, 6), credits: 2 },
@@ -56,7 +61,12 @@ export const FET_ELECTRICAL_ENGINEERING_CURRICULUM: FetSubjectItem[] = [
   { semester: 6, name: 'Matemáticas IV', code: code(6, 2), credits: 2 },
   { semester: 6, name: 'Electrónica I TP', code: code(6, 3), credits: 3 },
   { semester: 6, name: 'Energías Alternativas', code: code(6, 4), credits: 2 },
-  { semester: 6, name: 'Gestión Eficiente y Calidad de la Energía Eléctrica', code: code(6, 5), credits: 2 },
+  {
+    semester: 6,
+    name: 'Gestión Eficiente y Calidad de la Energía Eléctrica',
+    code: code(6, 5),
+    credits: 2,
+  },
   { semester: 6, name: 'Medidas e Instrumentación Eléctrica TP', code: code(6, 6), credits: 3 },
   { semester: 6, name: 'Opción de Grado', code: code(6, 7), credits: 2 },
   { semester: 6, name: 'Máquinas Eléctricas TP', code: code(6, 8), credits: 3 },
@@ -96,16 +106,17 @@ export const FET_ELECTRICAL_ENGINEERING_CURRICULUM: FetSubjectItem[] = [
 
   // 10 SEMESTRE
   { semester: 10, name: 'Opción de Grado', code: code(10, 1), credits: 3 },
-  { semester: 10, name: 'Práctica Profesional', code: code(10, 2), credits: 12 }
+  { semester: 10, name: 'Práctica Profesional', code: code(10, 2), credits: 12 },
 ];
 
-export const INITIAL_FET_SUBJECTS_ELECTRICAL: SubjectCourse[] = FET_ELECTRICAL_ENGINEERING_CURRICULUM.map((item, index) => ({
-  id: `sub-fet-electrical-${index + 1}`,
-  name: item.name,
-  code: item.code,
-  credits: item.credits || 0,
-  semester: item.semester,
-  careerId: 'car-fet-electrical',
-  careerName: 'Ingeniería Eléctrica',
-  isActive: true
-}));
+export const INITIAL_FET_SUBJECTS_ELECTRICAL: SubjectCourse[] =
+  FET_ELECTRICAL_ENGINEERING_CURRICULUM.map((item, index) => ({
+    id: `sub-fet-electrical-${index + 1}`,
+    name: item.name,
+    code: item.code,
+    credits: item.credits || 0,
+    semester: item.semester,
+    careerId: 'car-fet-electrical',
+    careerName: 'Ingeniería Eléctrica',
+    isActive: true,
+  }));

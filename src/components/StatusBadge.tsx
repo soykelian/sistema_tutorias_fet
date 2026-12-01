@@ -1,6 +1,6 @@
 import React from 'react';
 import { TutoringStatus } from '../core/types';
-import { YafaStatus } from './admin/yafaDashboard';
+import { Badge } from '@radix-ui/themes';
 
 interface StatusBadgeProps {
   status: TutoringStatus;
@@ -12,56 +12,52 @@ interface StatusBadgeProps {
  * Sin cápsula, sin fondo tintado ni borde. El color solo está en el dot.
  * Se mantienen los ids para compatibilidad con tests.
  */
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm' }) => {
+  const badge = (label: string, color: 'amber' | 'grass' | 'blue' | 'red' | 'gray') => (
+    <Badge size={size} variant="soft" color={color} radius="full">
+      {label}
+    </Badge>
+  );
   switch (status) {
     case TutoringStatus.PENDING:
       return (
         <span id="badge-status-pending">
-          <YafaStatus dot="#b45309" label="Pendiente" />
+          {badge('Pendiente', 'amber')}
         </span>
       );
 
     case TutoringStatus.APPROVED:
       return (
         <span id="badge-status-approved">
-          <YafaStatus dot="#11770e" label="Programada" />
+          {badge('Programada', 'grass')}
         </span>
       );
 
     case TutoringStatus.IN_PROGRESS:
       return (
         <span id="badge-status-inprogress">
-          <YafaStatus
-            dot="#2563eb"
-            label="En Proceso"
-            icon={
-              <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#2563eb] opacity-75" />
-                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#2563eb]" />
-              </span>
-            }
-          />
+          {badge('En Proceso', 'blue')}
         </span>
       );
 
     case TutoringStatus.COMPLETED:
       return (
         <span id="badge-status-completed">
-          <YafaStatus dot="#059669" label="Finalizada" />
+          {badge('Finalizada', 'grass')}
         </span>
       );
 
     case TutoringStatus.CANCELLED:
       return (
         <span id="badge-status-cancelled">
-          <YafaStatus dot="#dc2626" label="Cancelada" />
+          {badge('Cancelada', 'red')}
         </span>
       );
 
     default:
       return (
         <span id="badge-status-unknown">
-          <YafaStatus dot="#64748b" label="Desconocido" />
+          {badge('Desconocido', 'gray')}
         </span>
       );
   }

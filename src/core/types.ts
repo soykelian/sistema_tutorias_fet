@@ -6,7 +6,7 @@
 export enum UserRole {
   STUDENT = 'STUDENT',
   TEACHER = 'TEACHER',
-  ADMIN = 'ADMIN'
+  ADMIN = 'ADMIN',
 }
 
 /**
@@ -22,7 +22,7 @@ export enum TutoringStatus {
   IN_PROGRESS = 0,
   APPROVED = 1,
   COMPLETED = 2,
-  CANCELLED = 3
+  CANCELLED = 3,
 }
 
 /**
@@ -32,12 +32,12 @@ export enum TutoringStatus {
  */
 export enum TutoringModality {
   PRESENCIAL = 0,
-  VIRTUAL = 1
+  VIRTUAL = 1,
 }
 
 export enum TutoringType {
   INDIVIDUAL = 'INDIVIDUAL',
-  GROUP = 'GROUP'
+  GROUP = 'GROUP',
 }
 
 export interface Career {
@@ -66,6 +66,7 @@ export interface User {
   photoUrl?: string;
   observations?: string;
   isActive: boolean;
+  emailVerified?: boolean;
   mustChangePassword?: boolean;
   sessionVersion?: number;
   createdAt: string;
@@ -139,6 +140,7 @@ export interface Tutoring {
   subject: string; // Tema o razón de la solicitud
   details: string; // Explicación detallada
   reservDate: string; // YYYY-MM-DD
+  reservTime?: string; // Hora seleccionada, cuando el origen de datos la entrega por separado
   requestDate: string;
   modality: TutoringModality;
   type?: TutoringType;
@@ -153,6 +155,7 @@ export interface Tutoring {
   teacherName: string;
   createdByUserId?: string;
   createdByName?: string;
+  createdByPhotoUrl?: string;
   createdByRole?: UserRole;
   petitionerStudentId: string;
   petitionerStudentName: string;

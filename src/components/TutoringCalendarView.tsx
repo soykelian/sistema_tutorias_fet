@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Tutoring, TutoringModality, TutoringStatus, User } from '../core/types';
+import { formatDateLabel, formatScheduleLabel } from '../core/utils/time-formatting';
 import {
   ChevronLeft,
   ChevronRight,
@@ -8,7 +9,7 @@ import {
   MapPin,
   Paperclip,
   Star,
-  Users
+  Users,
 } from 'lucide-react';
 
 interface TutoringCalendarViewProps {
@@ -22,7 +23,7 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
   tutorings,
   currentUser,
   onSelectTutoring,
-  onSelectDate
+  onSelectDate,
 }) => {
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
@@ -64,8 +65,18 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
 
   // Nombres de meses y días en español
   const monthNames = [
-    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    'Enero',
+    'Febrero',
+    'Marzo',
+    'Abril',
+    'Mayo',
+    'Junio',
+    'Julio',
+    'Agosto',
+    'Septiembre',
+    'Octubre',
+    'Noviembre',
+    'Diciembre',
   ];
 
   const weekDays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -148,10 +159,12 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
       <div className="p-4 bg-slate-50/90 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div>
           <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-            <span>{monthNames[month]} {year}</span>
+            <span>
+              {monthNames[month]} {year}
+            </span>
             {viewMode === 'week' && (
               <span className="text-xs font-normal text-slate-500">
-                (Semana del {weekDaysList[0].getDate()} al {weekDaysList[6].getDate()} de {monthNames[weekDaysList[6].getMonth()]})
+                (Semana del {formatDateLabel(weekDaysList[0])} al {formatDateLabel(weekDaysList[6])})
               </span>
             )}
           </h3>
@@ -219,7 +232,9 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
 
       {/* Leyenda de Estados */}
       <div className="px-4 py-1 flex items-center gap-3 text-[11px] overflow-x-auto text-slate-600">
-        <span className="font-semibold text-slate-400 uppercase tracking-wider text-[10px]">Leyenda:</span>
+        <span className="font-semibold text-slate-400 uppercase tracking-wider text-[10px]">
+          Leyenda:
+        </span>
         <span className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Pendiente
         </span>
@@ -257,7 +272,11 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
                   key={idx}
                   role={onSelectDate ? 'button' : undefined}
                   tabIndex={onSelectDate ? 0 : undefined}
-                  aria-label={onSelectDate ? `Agendar el ${date.getDate()} de ${monthNames[month]}` : undefined}
+                  aria-label={
+                    onSelectDate
+                      ? `Agendar el ${date.getDate()} de ${monthNames[month]}`
+                      : undefined
+                  }
                   onClick={() => onSelectDate && onSelectDate(dateStr)}
                   onKeyDown={(e) => {
                     if (onSelectDate && (e.key === 'Enter' || e.key === ' ')) {
@@ -275,8 +294,8 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
                         isToday
                           ? 'bg-brand-600 text-white'
                           : isCurrentMonth
-                          ? 'text-slate-700'
-                          : 'text-slate-400'
+                            ? 'text-slate-700'
+                            : 'text-slate-400'
                       }`}
                     >
                       {date.getDate()}
@@ -300,14 +319,17 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
                         className={`w-full text-left p-1 rounded-md border text-[10px] transition-colors cursor-pointer truncate flex items-center justify-between gap-1 shadow-2xs ${getStatusBadgeStyle(
                           tut.status
                         )}`}
-                        title={`${tut.code} - ${tut.subject} (${tut.scheduleLabel})`}
+                        title={`${tut.code} - ${tut.subject} (${formatScheduleLabel(tut.scheduleLabel)})`}
                       >
                         <div className="truncate flex items-center gap-1">
                           <span className="font-bold shrink-0">{tut.code}</span>
                           <span className="truncate">{tut.subject}</span>
                         </div>
                         {tut.attachmentName && (
-                          <Paperclip aria-hidden="true" className="w-2.5 h-2.5 shrink-0 opacity-75" />
+                          <Paperclip
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 shrink-0 opacity-75"
+                          />
                         )}
                       </button>
                     ))}
@@ -333,7 +355,11 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
                   key={idx}
                   role={onSelectDate ? 'button' : undefined}
                   tabIndex={onSelectDate ? 0 : undefined}
-                  aria-label={onSelectDate ? `Agendar el ${date.getDate()} de ${monthNames[date.getMonth()]}` : undefined}
+                  aria-label={
+                    onSelectDate
+                      ? `Agendar el ${date.getDate()} de ${monthNames[date.getMonth()]}`
+                      : undefined
+                  }
                   onClick={() => onSelectDate && onSelectDate(dateStr)}
                   onKeyDown={(e) => {
                     if (onSelectDate && (e.key === 'Enter' || e.key === ' ')) {
@@ -389,7 +415,7 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
                             <span>{tut.code}</span>
                             <span className="flex items-center gap-0.5 text-[10px] opacity-80">
                               <Clock aria-hidden="true" className="w-2.5 h-2.5" />
-                              {tut.scheduleLabel}
+                              {formatScheduleLabel(tut.scheduleLabel)}
                             </span>
                           </div>
 
@@ -408,10 +434,15 @@ export const TutoringCalendarView: React.FC<TutoringCalendarViewProps> = ({
                               ) : (
                                 <Video aria-hidden="true" className="w-2.5 h-2.5 shrink-0" />
                               )}
-                              <span className="truncate max-w-[80px]">{tut.space || 'Pendiente'}</span>
+                              <span className="truncate max-w-[80px]">
+                                {tut.space || 'Pendiente'}
+                              </span>
                             </span>
                             {tut.attachmentName && (
-                              <Paperclip aria-hidden="true" className="w-3 h-3 shrink-0 text-brand-700" />
+                              <Paperclip
+                                aria-hidden="true"
+                                className="w-3 h-3 shrink-0 text-brand-700"
+                              />
                             )}
                           </div>
                         </div>

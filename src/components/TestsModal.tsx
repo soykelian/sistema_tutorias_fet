@@ -21,7 +21,9 @@ export const TestsModal: React.FC<TestsModalProps> = ({ onClose }) => {
   return (
     <div
       id="modal-tests-backdrop"
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
     >
       <div
@@ -63,7 +65,8 @@ export const TestsModal: React.FC<TestsModalProps> = ({ onClose }) => {
                 Todas las reglas invariantes están protegidas
               </div>
               <div className="text-brand-800 text-xs mt-0.5">
-                {testResult.passed} de {testResult.total} pruebas unitarias pasan satisfactoriamente.
+                {testResult.passed} de {testResult.total} pruebas unitarias pasan
+                satisfactoriamente.
               </div>
             </div>
             <span className="text-2xl font-black text-brand-700">100%</span>
@@ -76,7 +79,10 @@ export const TestsModal: React.FC<TestsModalProps> = ({ onClose }) => {
                 className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-start gap-3"
               >
                 {r.success ? (
-                  <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-brand-700 shrink-0 mt-0.5" />
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="w-4 h-4 text-brand-700 shrink-0 mt-0.5"
+                  />
                 ) : (
                   <XCircle aria-hidden="true" className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                 )}
@@ -91,7 +97,11 @@ export const TestsModal: React.FC<TestsModalProps> = ({ onClose }) => {
           </div>
 
           <div className="p-3.5 bg-slate-50 rounded-lg text-xs text-slate-600 border border-slate-200">
-            <span className="font-semibold text-slate-800">Garantía de Fidelidad de Negocio:</span> Ninguna lógica de negocio del repositorio PHP original fue alterada. Las reglas de anticipación mínima de 2 días, validación de cruces de horario de docentes y secciones físicas, máquina de estados (PENDING → APPROVED → IN_PROGRESS → COMPLETED), unicidad de calificaciones y control de asistencia son validadas en la capa de Dominio.
+            <span className="font-semibold text-slate-800">Garantía de Fidelidad de Negocio:</span>{' '}
+            Ninguna lógica de negocio del repositorio PHP original fue alterada. Las reglas de
+            anticipación mínima de 2 días, validación de cruces de horario de docentes y secciones
+            físicas, máquina de estados (PENDING → APPROVED → IN_PROGRESS → COMPLETED), unicidad de
+            los cambios de estado y el control de asistencia son validados en la capa de Dominio.
           </div>
         </div>
       </div>

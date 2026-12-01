@@ -6,7 +6,6 @@ import crypto from 'crypto';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import { createServer as createViteServer } from 'vite';
 import { initPostgres } from './src/core/infrastructure/database/pg-init';
 import { pgRepo } from './src/core/infrastructure/database/pg-repository';
 import { runBusinessRulesTests } from './src/core/tests/business-rules.test';
@@ -20,7 +19,7 @@ import {
   requireRole,
   AuthenticatedRequest,
   AUTH_COOKIE_MAX_AGE,
-  isPublicAuthEntryRequest
+  isPublicAuthEntryRequest,
 } from './src/core/infrastructure/security/auth-security';
 import { emailService } from './src/core/infrastructure/email/email-service';
 
@@ -37,17 +36,23 @@ async function startServer() {
     }
     if (!db) throw new Error('DATABASE_URL es obligatoria en producción.');
     const dbUrl = new URL(db);
-    if (['localhost', '127.0.0.1'].includes(dbUrl.hostname)) throw new Error('DATABASE_URL no puede apuntar a localhost en producción.');
+    if (['localhost', '127.0.0.1'].includes(dbUrl.hostname))
+      throw new Error('DATABASE_URL no puede apuntar a localhost en producción.');
     if (dbUrl.hostname !== 'postgres' && dbUrl.searchParams.get('sslmode') !== 'verify-full') {
       throw new Error('La conexión PostgreSQL remota debe usar sslmode=verify-full.');
     }
     if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-      throw new Error('SMTP_HOST, SMTP_USER y SMTP_PASS son obligatorios en producción para recuperación y notificaciones.');
+      throw new Error(
+        'SMTP_HOST, SMTP_USER y SMTP_PASS son obligatorios en producción para recuperación y notificaciones.'
+      );
     }
   }
 
-  // 0. Trust proxy opcional para obtener la IP real si se usa un proxy local
-  app.set('trust proxy', 1);
+  // Solo confiar en cabeceras de IP reenviadas cuando el despliegue declara los saltos del proxy.
+  const configuredProxyHops = Number(process.env.TRUST_PROXY_HOPS);
+  const trustProxyHops =
+    Number.isInteger(configuredProxyHops) && configuredProxyHops >= 0 ? configuredProxyHops : 0;
+  app.set('trust proxy', trustProxyHops);
 
   // Adjuntos en disco (no base64 en PG): carpeta pública /uploads
   const uploadsDir = path.join(process.cwd(), 'uploads');
@@ -78,17 +83,18 @@ async function startServer() {
               connectSrc: ["'self'"],
               frameSrc: ["'self'", 'https://meet.google.com'],
               objectSrc: ["'none'"],
-              baseUri: ["'self'"]
-            }
+              baseUri: ["'self'"],
+            },
           }
         : false,
-      crossOriginEmbedderPolicy: false
+      crossOriginEmbedderPolicy: false,
     })
   );
 
   // 2. CORS restringido por origen + cookies
   const allowedOrigins = [process.env.FRONTEND_URL].filter(Boolean) as string[];
-  if (process.env.NODE_ENV !== 'production') allowedOrigins.push('http://localhost:3000', 'http://localhost:5173');
+  if (process.env.NODE_ENV !== 'production')
+    allowedOrigins.push('http://localhost:3001', 'http://localhost:5173');
   app.use(
     cors({
       origin: (origin, cb) => {
@@ -96,7 +102,7 @@ async function startServer() {
         if (allowedOrigins.includes(origin)) return cb(null, true);
         return cb(new Error('CORS_BLOCKED'));
       },
-      credentials: true
+      credentials: true,
     })
   );
 
@@ -113,9 +119,10 @@ async function startServer() {
       success: false,
       error: {
         code: 'RATE_LIMIT_EXCEEDED',
-        message: 'Demasiados intentos de acceso desde esta dirección IP. Intenta de nuevo en 15 minutos.'
-      }
-    }
+        message:
+          'Demasiados intentos de acceso desde esta dirección IP. Intenta de nuevo en 15 minutos.',
+      },
+    },
   });
   const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -130,8 +137,11 @@ async function startServer() {
     },
     message: {
       success: false,
-      error: { code: 'RATE_LIMIT_EXCEEDED', message: 'Demasiadas peticiones. Intenta de nuevo en unos minutos.' }
-    }
+      error: {
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: 'Demasiadas peticiones. Intenta de nuevo en unos minutos.',
+      },
+    },
   });
 
   // Helpers: cookies HttpOnly (sin dependencia extra) + validación de borde
@@ -154,7 +164,9 @@ async function startServer() {
     );
   };
   const isValidEmail = (v: unknown): v is string =>
-    typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) && v.trim().length <= 160;
+    typeof v === 'string' &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) &&
+    v.trim().length <= 160;
   const cleanStr = (v: unknown, max = 500): string =>
     typeof v === 'string' ? v.trim().slice(0, max) : '';
   const publicError = (err: any): string => {
@@ -170,12 +182,17 @@ async function startServer() {
     'image/png',
     'image/jpeg',
     'image/gif',
-    'image/webp'
+    'image/webp',
   ];
   const ALLOWED_ATTACHMENT_EXTS = ['pdf', 'doc', 'docx', 'png', 'jpg', 'jpeg', 'gif', 'webp'];
   function validateAttachment(name: unknown, dataUrl: unknown): string | null {
     if (!name && !dataUrl) return null; // opcional
-    if (typeof name !== 'string' || typeof dataUrl !== 'string' || !name.trim() || !dataUrl.trim()) {
+    if (
+      typeof name !== 'string' ||
+      typeof dataUrl !== 'string' ||
+      !name.trim() ||
+      !dataUrl.trim()
+    ) {
       return 'Adjunto inválido.';
     }
     const ext = name.trim().toLowerCase().split('.').pop() || '';
@@ -207,7 +224,9 @@ async function startServer() {
   } catch (err: any) {
     dbInitError = err.message;
     console.warn('⚠️ [PostgreSQL] Error de conexión:', dbInitError);
-      console.warn('💡 Asegúrate de configurar PGHOST, PGUSER y PGPASSWORD para tu PostgreSQL local en el archivo .env.');
+    console.warn(
+      '💡 Asegúrate de configurar PGHOST, PGUSER y PGPASSWORD para tu PostgreSQL local en el archivo .env.'
+    );
   }
 
   if (isDbConnected) {
@@ -217,7 +236,8 @@ async function startServer() {
       expiryJobRunning = true;
       try {
         const expiredCount = await pgRepo.expireStaleTutorings();
-        if (expiredCount > 0) console.info(`[Tutorías] ${expiredCount} tutoría(s) cerrada(s) por vencimiento.`);
+        if (expiredCount > 0)
+          console.info(`[Tutorías] ${expiredCount} tutoría(s) cerrada(s) por vencimiento.`);
       } catch (error: any) {
         console.error('[Tutorías] No se pudieron revisar vencimientos:', error?.message || error);
       } finally {
@@ -237,8 +257,8 @@ async function startServer() {
         error: {
           code: 'DATABASE_NOT_CONNECTED',
           message:
-            'PostgreSQL local no está conectado. Verifica que esté activo y configura PGHOST, PGUSER y PGPASSWORD en el archivo .env.'
-        }
+            'PostgreSQL local no está conectado. Verifica que esté activo y configura PGHOST, PGUSER y PGPASSWORD en el archivo .env.',
+        },
       });
     }
     next();
@@ -247,29 +267,49 @@ async function startServer() {
   // Revalida cuenta y rol en cada petición autenticada para revocar acceso al desactivar/cambiar rol.
   app.use((req: AuthenticatedRequest, res: express.Response, next: express.NextFunction) => {
     if (!req.user || !isDbConnected) return next();
-    pgRepo.getUserById(req.user.userId).then((user) => {
-      if (!user || !user.isActive || Number(user.sessionVersion || 0) !== Number(req.user!.sessionVersion || 0)) {
-        clearAuthCookie(res);
-        if (isPublicAuthEntryRequest(req)) {
-          req.user = undefined;
-          req.actor = undefined;
-          return next();
+    pgRepo
+      .getUserById(req.user.userId)
+      .then((user) => {
+        if (
+          !user ||
+          !user.isActive ||
+          Number(user.sessionVersion || 0) !== Number(req.user!.sessionVersion || 0)
+        ) {
+          clearAuthCookie(res);
+          if (isPublicAuthEntryRequest(req)) {
+            req.user = undefined;
+            req.actor = undefined;
+            return next();
+          }
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'La sesión ya no es válida.' },
+          });
         }
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'La sesión ya no es válida.' } });
-      }
-      req.user = {
-        ...req.user!, username: user.username, email: user.email, fullName: user.fullName,
-        role: user.role, mustChangePassword: user.mustChangePassword === true,
-        sessionVersion: Number(user.sessionVersion || 0)
-      };
-      req.actor = user;
-      next();
-    }).catch(next);
+        req.user = {
+          ...req.user!,
+          username: user.username,
+          email: user.email,
+          fullName: user.fullName,
+          role: user.role,
+          mustChangePassword: user.mustChangePassword === true,
+          sessionVersion: Number(user.sessionVersion || 0),
+        };
+        req.actor = user;
+        next();
+      })
+      .catch(next);
   });
 
   // Wrapper para manejar errores en handlers async (Express 4 no captura rechazos async)
   const asyncHandler =
-    (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>) =>
+    (
+      fn: (
+        req: express.Request,
+        res: express.Response,
+        next: express.NextFunction
+      ) => Promise<unknown>
+    ) =>
     (req, res, next) => {
       fn(req, res, next).catch(next);
     };
@@ -281,7 +321,7 @@ async function startServer() {
       service: 'Agendamientos Tutorias FET',
       database: isDbConnected ? 'PostgreSQL (Activo)' : 'Desconectado',
       error: dbInitError ? 'No fue posible establecer conexión con PostgreSQL.' : null,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
   });
 
@@ -290,19 +330,35 @@ async function startServer() {
     try {
       const filename = req.params.filename;
       if (!filename || path.basename(filename) !== filename || filename.includes('..')) {
-        return res.status(400).json({ success: false, error: { code: 'INVALID_FILE', message: 'Archivo inválido.' } });
+        return res
+          .status(400)
+          .json({ success: false, error: { code: 'INVALID_FILE', message: 'Archivo inválido.' } });
       }
       const actor = req.actor!;
       if (!actor || !(await pgRepo.canAccessAttachment(filename, actor))) {
-        return res.status(404).json({ success: false, error: { code: 'FILE_NOT_FOUND', message: 'Archivo no encontrado.' } });
+        return res.status(404).json({
+          success: false,
+          error: { code: 'FILE_NOT_FOUND', message: 'Archivo no encontrado.' },
+        });
       }
       const filePath = path.join(uploadsDir, filename);
-      if (!fs.existsSync(filePath)) return res.status(404).json({ success: false, error: { code: 'FILE_NOT_FOUND', message: 'Archivo no encontrado.' } });
+      if (!fs.existsSync(filePath))
+        return res.status(404).json({
+          success: false,
+          error: { code: 'FILE_NOT_FOUND', message: 'Archivo no encontrado.' },
+        });
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.sendFile(filePath, { headers: { 'Content-Disposition': `inline; filename="${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"` } });
+      res.sendFile(filePath, {
+        headers: {
+          'Content-Disposition': `inline; filename="${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"`,
+        },
+      });
     } catch {
-      res.status(500).json({ success: false, error: { code: 'FILE_ERROR', message: 'No se pudo obtener el archivo.' } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'FILE_ERROR', message: 'No se pudo obtener el archivo.' },
+      });
     }
   });
 
@@ -310,23 +366,38 @@ async function startServer() {
   app.post('/api/auth/login', authLimiter, requireDb, async (req: AuthenticatedRequest, res) => {
     try {
       const { username, password, role } = req.body;
-      if (typeof username !== 'string' || username.trim().length < 3 || username.trim().length > 80) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Usuario inválido.' } });
+      if (
+        typeof username !== 'string' ||
+        username.trim().length < 3 ||
+        username.trim().length > 80
+      ) {
+        return res
+          .status(400)
+          .json({ success: false, error: { code: 'BAD_REQUEST', message: 'Usuario inválido.' } });
       }
       if (typeof password !== 'string' || password.length < 6 || password.length > 100) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Credenciales inválidas.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Credenciales inválidas.' },
+        });
       }
       const user = await pgRepo.login(username, password, role);
       if (!user) {
         return res.status(400).json({
           success: false,
-          error: { code: 'USER_NOT_FOUND', message: 'Credenciales inválidas o usuario no registrado.' }
+          error: {
+            code: 'USER_NOT_FOUND',
+            message: 'Credenciales inválidas o usuario no registrado.',
+          },
         });
       }
       if (!user.isActive) {
         return res.status(403).json({
           success: false,
-          error: { code: 'USER_INACTIVE', message: 'Su cuenta se encuentra inactiva. Contacte a Administración.' }
+          error: {
+            code: 'USER_INACTIVE',
+            message: 'Su cuenta se encuentra inactiva. Contacte a Administración.',
+          },
         });
       }
 
@@ -338,19 +409,25 @@ async function startServer() {
         role: user.role,
         fullName: user.fullName,
         mustChangePassword: user.mustChangePassword === true,
-        sessionVersion: Number(user.sessionVersion || 0)
+        sessionVersion: Number(user.sessionVersion || 0),
       });
 
-      await pgRepo.logBinnacle('Inicio de Sesión', `Usuario ${user.fullName} (${user.role}) inició sesión con JWT`, user.username);
+      await pgRepo.logBinnacle(
+        'Inicio de Sesión',
+        `Usuario ${user.fullName} (${user.role}) inició sesión con JWT`,
+        user.username
+      );
       setAuthCookie(res, token);
       // Sesión solo-cookie: el token ya no se expone en el cuerpo JSON
       res.json({
         success: true,
         data: user,
-        message: `Bienvenido de vuelta, ${user.fullName}`
+        message: `Bienvenido de vuelta, ${user.fullName}`,
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'LOGIN_ERROR', message: publicError(err) } });
+      res
+        .status(500)
+        .json({ success: false, error: { code: 'LOGIN_ERROR', message: publicError(err) } });
     }
   });
 
@@ -362,128 +439,325 @@ async function startServer() {
       const account = typeof b.account === 'string' ? b.account.trim() : '';
       const fullName = typeof b.fullName === 'string' ? b.fullName.trim() : '';
       if (!isValidEmail(email)) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Correo institucional inválido.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Correo institucional inválido.' },
+        });
       }
       if (username.length < 3 || username.length > 40) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Nombre de usuario inválido.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Nombre de usuario inválido.' },
+        });
       }
       if (fullName.length < 10 || fullName.length > 120) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Nombre completo inválido.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Nombre completo inválido.' },
+        });
       }
       if (account.length < 6 || account.length > 50) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'El número de cuenta debe tener entre 6 y 50 caracteres.' } });
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'El número de cuenta debe tener entre 6 y 50 caracteres.',
+          },
+        });
       }
       const allowedDomains = (process.env.INSTITUTIONAL_EMAIL_DOMAINS || 'fet.edu.co')
-        .split(',').map((domain) => domain.trim().toLowerCase()).filter(Boolean);
+        .split(',')
+        .map((domain) => domain.trim().toLowerCase())
+        .filter(Boolean);
       if (!allowedDomains.includes(email.split('@').pop() || '')) {
-        return res.status(400).json({ success: false, error: { code: 'INSTITUTIONAL_EMAIL_REQUIRED', message: 'Debes registrarte con un correo institucional autorizado.' } });
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'INSTITUTIONAL_EMAIL_REQUIRED',
+            message: 'Debes registrarte con un correo institucional autorizado.',
+          },
+        });
       }
-      if (typeof b.password !== 'string' || b.password.length < 10 || b.password.length > 100 || b.password.trim().length < 10) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'La contraseña debe tener entre 10 y 100 caracteres.' } });
+      if (
+        typeof b.password !== 'string' ||
+        b.password.length < 10 ||
+        b.password.length > 100 ||
+        b.password.trim().length < 10
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'La contraseña debe tener entre 10 y 100 caracteres.',
+          },
+        });
       }
       if (b.confirmPassword !== b.password) {
-        return res.status(400).json({ success: false, error: { code: 'PASSWORD_MISMATCH', message: 'Las contraseñas no coinciden.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'PASSWORD_MISMATCH', message: 'Las contraseñas no coinciden.' },
+        });
       }
-      if (typeof b.careerId !== 'string' || !b.careerId.trim() || !Number.isInteger(Number(b.semester)) || Number(b.semester) < 1 || Number(b.semester) > 20) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Selecciona una carrera y un semestre válido.' } });
+      if (
+        typeof b.careerId !== 'string' ||
+        !b.careerId.trim() ||
+        !Number.isInteger(Number(b.semester)) ||
+        Number(b.semester) < 1 ||
+        Number(b.semester) > 20
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Selecciona una carrera y un semestre válido.' },
+        });
       }
-      const user = await pgRepo.registerStudent({ ...b, username, email, account, fullName });
-      const token = generateAuthToken({
-        userId: user.id,
-        username: user.username,
-        email: user.email,
-        role: user.role,
-        fullName: user.fullName,
-        sessionVersion: Number(user.sessionVersion || 0)
-      });
-      setAuthCookie(res, token);
-      // Sesión solo-cookie: el token ya no se expone en el cuerpo JSON
-      res.json({
+      const user = await pgRepo.registerStudent(
+        { ...b, username, email, account, fullName },
+        false,
+        true,
+        true
+      );
+      res.status(201).json({
         success: true,
-        data: user,
-        message: 'Estudiante registrado exitosamente con credenciales seguras.'
+        message: 'Cuenta creada. Ya puedes iniciar sesión.',
       });
     } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'REGISTRATION_ERROR', message: publicError(err) } });
+      res
+        .status(400)
+        .json({ success: false, error: { code: 'REGISTRATION_ERROR', message: publicError(err) } });
     }
   });
 
-  app.post('/api/auth/register-teacher', authLimiter, requireDb, requireAuth, requireRole(UserRole.ADMIN), async (req, res) => {
+  app.post('/api/auth/verify-email', authLimiter, requireDb, async (req, res) => {
+    const token = req.body?.token;
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token.trim())) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_VERIFICATION_TOKEN',
+          message: 'El enlace de verificación no es válido.',
+        },
+      });
+    }
     try {
-      const body = req.body || {};
-      const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
-      const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
-      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-      const account = typeof body.account === 'string' ? body.account.trim() : '';
-      if (fullName.length < 8 || fullName.length > 120 || username.length < 3 || username.length > 40 || account.length < 4 || account.length > 50 || !isValidEmail(email)) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Verifica el nombre, usuario, correo y código institucional del docente.' } });
+      const verified = await pgRepo.verifyEmailWithToken(token.trim());
+      if (!verified) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'INVALID_VERIFICATION_TOKEN',
+            message: 'El enlace venció o ya no es válido.',
+          },
+        });
       }
-      const allowedDomains = (process.env.INSTITUTIONAL_EMAIL_DOMAINS || 'fet.edu.co')
-        .split(',').map((domain) => domain.trim().toLowerCase()).filter(Boolean);
-      if (!allowedDomains.includes(email.split('@').pop() || '')) {
-        return res.status(400).json({ success: false, error: { code: 'INSTITUTIONAL_EMAIL_REQUIRED', message: 'Debes usar un correo institucional autorizado.' } });
-      }
-      let initialAvailability = body.initialAvailability;
-      if (initialAvailability !== undefined && !Array.isArray(initialAvailability)) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'La disponibilidad inicial no tiene un formato válido.' } });
-      }
+      return res.json({ success: true, message: 'Correo verificado. Ya puedes iniciar sesión.' });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: { code: 'EMAIL_VERIFICATION_ERROR', message: publicError(err) },
+      });
+    }
+  });
 
-      // Traducir el formulario del admin (subjectIds + scheduleSlotIds) a disponibilidad inicial
-      const subjectIds: string[] = Array.isArray(body.subjectIds) ? body.subjectIds.filter((id: unknown): id is string => typeof id === 'string') : [];
-      const scheduleSlotIds: string[] = Array.isArray(body.scheduleSlotIds) ? body.scheduleSlotIds.filter((id: unknown): id is string => typeof id === 'string') : [];
-      if (initialAvailability === undefined && subjectIds.length > 0 && scheduleSlotIds.length > 0) {
-        initialAvailability = subjectIds.flatMap((subjectCourseId: string) =>
-          scheduleSlotIds.map((scheduleSlotId: string) => ({ subjectCourseId, scheduleSlotId }))
+  app.post('/api/auth/resend-verification', authLimiter, requireDb, async (req, res) => {
+    const identity = typeof req.body?.identity === 'string' ? req.body.identity.trim() : '';
+    if (identity) {
+      try {
+        const user = await pgRepo.getUserByEmailOrUsername(identity);
+        if (user && !user.emailVerified) {
+          const verificationToken = await pgRepo.createEmailVerificationToken(user.id);
+          await emailService.sendEmailVerificationEmail(
+            user.email,
+            user.fullName,
+            verificationToken
+          );
+        }
+      } catch (err) {
+        console.error(
+          '[Auth] No se pudo reenviar la verificación de correo:',
+          (err as any)?.message
         );
       }
-      if (initialAvailability === undefined) initialAvailability = [];
-
-      if (!Array.isArray(initialAvailability)) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'La disponibilidad inicial no tiene un formato válido.' } });
-      }
-      const temporaryPassword = `FET-${crypto.randomBytes(18).toString('hex')}`;
-      const user = await pgRepo.registerTeacher({ ...body, fullName, username, email, account, password: temporaryPassword, initialAvailability });
-      res.json({
-        success: true,
-        data: {
-          ...user,
-          temporaryPassword
-        },
-        message: 'Docente registrado. Comparta la contraseña temporal; el docente deberá cambiarla en su primer ingreso.'
-      });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'REGISTRATION_ERROR', message: publicError(err) } });
     }
+    return res.json({
+      success: true,
+      message:
+        'Si la cuenta requiere verificación, enviaremos un nuevo enlace al correo registrado.',
+    });
   });
+
+  app.post(
+    '/api/auth/register-teacher',
+    authLimiter,
+    requireDb,
+    requireAuth,
+    requireRole(UserRole.ADMIN),
+    async (req, res) => {
+      try {
+        const body = req.body || {};
+        const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+        const username =
+          typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const account = typeof body.account === 'string' ? body.account.trim() : '';
+        if (
+          fullName.length < 8 ||
+          fullName.length > 120 ||
+          username.length < 3 ||
+          username.length > 40 ||
+          account.length < 4 ||
+          account.length > 50 ||
+          !isValidEmail(email)
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'BAD_REQUEST',
+              message: 'Verifica el nombre, usuario, correo y código institucional del docente.',
+            },
+          });
+        }
+        const allowedDomains = (process.env.INSTITUTIONAL_EMAIL_DOMAINS || 'fet.edu.co')
+          .split(',')
+          .map((domain) => domain.trim().toLowerCase())
+          .filter(Boolean);
+        if (!allowedDomains.includes(email.split('@').pop() || '')) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'INSTITUTIONAL_EMAIL_REQUIRED',
+              message: 'Debes usar un correo institucional autorizado.',
+            },
+          });
+        }
+        let initialAvailability = body.initialAvailability;
+        if (initialAvailability !== undefined && !Array.isArray(initialAvailability)) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'BAD_REQUEST',
+              message: 'La disponibilidad inicial no tiene un formato válido.',
+            },
+          });
+        }
+
+        // Traducir el formulario del admin (subjectIds + scheduleSlotIds) a disponibilidad inicial
+        const subjectIds: string[] = Array.isArray(body.subjectIds)
+          ? body.subjectIds.filter((id: unknown): id is string => typeof id === 'string')
+          : [];
+        const scheduleSlotIds: string[] = Array.isArray(body.scheduleSlotIds)
+          ? body.scheduleSlotIds.filter((id: unknown): id is string => typeof id === 'string')
+          : [];
+        if (
+          initialAvailability === undefined &&
+          subjectIds.length > 0 &&
+          scheduleSlotIds.length > 0
+        ) {
+          initialAvailability = subjectIds.flatMap((subjectCourseId: string) =>
+            scheduleSlotIds.map((scheduleSlotId: string) => ({ subjectCourseId, scheduleSlotId }))
+          );
+        }
+        if (initialAvailability === undefined) initialAvailability = [];
+
+        if (!Array.isArray(initialAvailability)) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'BAD_REQUEST',
+              message: 'La disponibilidad inicial no tiene un formato válido.',
+            },
+          });
+        }
+        const temporaryPassword = `FET-${crypto.randomBytes(18).toString('hex')}`;
+        const user = await pgRepo.registerTeacher({
+          ...body,
+          fullName,
+          username,
+          email,
+          account,
+          password: temporaryPassword,
+          initialAvailability,
+        });
+        res.json({
+          success: true,
+          data: {
+            ...user,
+            temporaryPassword,
+          },
+          message:
+            'Docente registrado. Comparta la contraseña temporal; el docente deberá cambiarla en su primer ingreso.',
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'REGISTRATION_ERROR', message: publicError(err) },
+        });
+      }
+    }
+  );
 
   app.post('/api/admin/students', requireDb, requireRole(UserRole.ADMIN), async (req, res) => {
     try {
       const body = req.body || {};
       const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
       const allowedDomains = (process.env.INSTITUTIONAL_EMAIL_DOMAINS || 'fet.edu.co')
-        .split(',').map((domain) => domain.trim().toLowerCase()).filter(Boolean);
+        .split(',')
+        .map((domain) => domain.trim().toLowerCase())
+        .filter(Boolean);
       if (!isValidEmail(email) || !allowedDomains.includes(email.split('@').pop() || '')) {
-        return res.status(400).json({ success: false, error: { code: 'INSTITUTIONAL_EMAIL_REQUIRED', message: 'Debes usar un correo institucional autorizado.' } });
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'INSTITUTIONAL_EMAIL_REQUIRED',
+            message: 'Debes usar un correo institucional autorizado.',
+          },
+        });
       }
       const fullName = cleanStr(body.fullName, 120);
       const account = cleanStr(body.account, 50);
       const semester = Number(body.semester);
-      if (fullName.length < 10 || account.length < 6 || !body.careerId || !Number.isInteger(semester) || semester < 1 || semester > 20) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Verifica nombre, carnet, carrera y semestre.' } });
+      if (
+        fullName.length < 10 ||
+        account.length < 6 ||
+        !body.careerId ||
+        !Number.isInteger(semester) ||
+        semester < 1 ||
+        semester > 20
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Verifica nombre, carnet, carrera y semestre.' },
+        });
       }
       const temporaryPassword = `FET-${crypto.randomBytes(18).toString('hex')}`;
-      const user = await pgRepo.registerStudent({
-        fullName, email, account, username: email, careerId: cleanStr(body.careerId, 100), semester,
-        birthDate: cleanStr(body.birthDate, 20), admissionDate: cleanStr(body.admissionDate, 20),
-        password: temporaryPassword
-      }, true);
+      const user = await pgRepo.registerStudent(
+        {
+          fullName,
+          email,
+          account,
+          username: email,
+          careerId: cleanStr(body.careerId, 100),
+          semester,
+          birthDate: cleanStr(body.birthDate, 20),
+          admissionDate: cleanStr(body.admissionDate, 20),
+          password: temporaryPassword,
+        },
+        true,
+        true
+      );
       res.status(201).json({
         success: true,
         data: { ...user, temporaryPassword },
-        message: 'Cuenta creada. El estudiante deberá cambiar la contraseña al iniciar sesión.'
+        message: 'Cuenta creada. El estudiante deberá cambiar la contraseña al iniciar sesión.',
       });
     } catch {
-      res.status(400).json({ success: false, error: { code: 'STUDENT_REGISTRATION_ERROR', message: 'No se pudo registrar el estudiante. Revisa que el correo y el carnet no estén registrados.' } });
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'STUDENT_REGISTRATION_ERROR',
+          message:
+            'No se pudo registrar el estudiante. Revisa que el correo y el carnet no estén registrados.',
+        },
+      });
     }
   });
 
@@ -491,14 +765,55 @@ async function startServer() {
   app.post('/api/auth/change-password', requireDb, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Se requiere inicio de sesión.' } });
+        return res.status(401).json({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Se requiere inicio de sesión.' },
+        });
       }
-      const { newPassword, confirmPassword } = req.body || {};
-      if (typeof newPassword !== 'string' || newPassword.trim().length < 10 || newPassword.length > 100) {
-        return res.status(400).json({ success: false, error: { code: 'PASSWORD_TOO_SHORT', message: 'La nueva contraseña debe tener entre 10 y 100 caracteres.' } });
+      const { currentPassword, newPassword, confirmPassword } = req.body || {};
+      if (
+        typeof newPassword !== 'string' ||
+        newPassword.trim().length < 10 ||
+        newPassword.length > 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'PASSWORD_TOO_SHORT',
+            message: 'La nueva contraseña debe tener entre 10 y 100 caracteres.',
+          },
+        });
       }
       if (newPassword !== confirmPassword) {
-        return res.status(400).json({ success: false, error: { code: 'PASSWORD_MISMATCH', message: 'Las contraseñas no coinciden.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'PASSWORD_MISMATCH', message: 'Las contraseñas no coinciden.' },
+        });
+      }
+
+      if (!req.user.mustChangePassword) {
+        if (typeof currentPassword !== 'string' || !currentPassword) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'CURRENT_PASSWORD_REQUIRED',
+              message: 'Ingresa tu contraseña actual para confirmar el cambio.',
+            },
+          });
+        }
+        const currentPasswordIsValid = await pgRepo.verifyUserPassword(
+          req.user.userId,
+          currentPassword
+        );
+        if (!currentPasswordIsValid) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'CURRENT_PASSWORD_INVALID',
+              message: 'La contraseña actual no es correcta.',
+            },
+          });
+        }
       }
 
       const user = await pgRepo.updatePassword(req.user.userId, newPassword);
@@ -509,38 +824,49 @@ async function startServer() {
         role: user.role,
         fullName: user.fullName,
         mustChangePassword: false,
-        sessionVersion: Number(user.sessionVersion || 0)
+        sessionVersion: Number(user.sessionVersion || 0),
       });
       setAuthCookie(res, token);
       // Sesión solo-cookie: el token ya no se expone en el cuerpo JSON
       res.json({
         success: true,
         data: user,
-        message: 'Contraseña actualizada correctamente.'
+        message: 'Contraseña actualizada correctamente.',
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'CHANGE_PASSWORD_ERROR', message: publicError(err) } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'CHANGE_PASSWORD_ERROR', message: publicError(err) },
+      });
     }
   });
 
   app.get('/api/auth/me', requireDb, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'No autenticado' } });
+        return res
+          .status(401)
+          .json({ success: false, error: { code: 'UNAUTHORIZED', message: 'No autenticado' } });
       }
       const user = req.actor!;
       if (!user) {
-        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Usuario no encontrado' } });
+        return res
+          .status(404)
+          .json({ success: false, error: { code: 'NOT_FOUND', message: 'Usuario no encontrado' } });
       }
       res.json({ success: true, data: user });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'AUTH_ERROR', message: publicError(err) } });
+      res
+        .status(500)
+        .json({ success: false, error: { code: 'AUTH_ERROR', message: publicError(err) } });
     }
   });
 
   app.post('/api/auth/logout', async (req: AuthenticatedRequest, res) => {
     if (req.user && isDbConnected) {
-      try { await pgRepo.revokeSessions(req.user.userId); } catch (err: any) {
+      try {
+        await pgRepo.revokeSessions(req.user.userId);
+      } catch (err: any) {
         console.error('[Auth] No se pudieron revocar las sesiones:', err?.message || err);
       }
     }
@@ -552,9 +878,11 @@ async function startServer() {
   app.post('/api/auth/refresh', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const user = req.actor!;
-      if (!user || !user.isActive) {
+      if (!user || !user.isActive || !user.emailVerified) {
         clearAuthCookie(res);
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sesión no válida.' } });
+        return res
+          .status(401)
+          .json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sesión no válida.' } });
       }
       const token = generateAuthToken({
         userId: user.id,
@@ -563,12 +891,14 @@ async function startServer() {
         role: user.role,
         fullName: user.fullName,
         mustChangePassword: user.mustChangePassword === true,
-        sessionVersion: Number(user.sessionVersion || 0)
+        sessionVersion: Number(user.sessionVersion || 0),
       });
       setAuthCookie(res, token);
       res.json({ success: true, data: user, message: 'Sesión renovada.' });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'REFRESH_ERROR', message: publicError(err) } });
+      res
+        .status(500)
+        .json({ success: false, error: { code: 'REFRESH_ERROR', message: publicError(err) } });
     }
   });
 
@@ -577,7 +907,13 @@ async function startServer() {
     try {
       const { identity } = req.body;
       if (!identity || !identity.trim()) {
-        return res.status(400).json({ success: false, error: { code: 'IDENTITY_REQUIRED', message: 'Ingresa tu correo o usuario institucional.' } });
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'IDENTITY_REQUIRED',
+            message: 'Ingresa tu correo o usuario institucional.',
+          },
+        });
       }
 
       const user = await pgRepo.getUserByEmailOrUsername(identity.trim());
@@ -585,7 +921,8 @@ async function startServer() {
         // Por seguridad, retornamos éxito genérico para no filtrar si el usuario existe o no
         return res.json({
           success: true,
-          message: 'Si el correo o usuario coincide con una cuenta activa, se ha enviado un código de recuperación.'
+          message:
+            'Si el correo o usuario coincide con una cuenta activa, se ha enviado un código de recuperación.',
         });
       }
 
@@ -594,12 +931,14 @@ async function startServer() {
 
       res.json({
         success: true,
-        message: 'Si el correo o usuario corresponde a una cuenta activa, se enviarán instrucciones de recuperación.',
-        // En entorno local de desarrollo exponemos una pista para facilitar pruebas si no hay SMTP activo
-        debugToken: process.env.NODE_ENV !== 'production' ? resetToken : undefined
+        message:
+          'Si el correo o usuario corresponde a una cuenta activa, se enviarán instrucciones de recuperación.',
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'FORGOT_PASSWORD_ERROR', message: publicError(err) } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'FORGOT_PASSWORD_ERROR', message: publicError(err) },
+      });
     }
   });
 
@@ -610,29 +949,56 @@ async function startServer() {
       const ipKey = `ip:${req.ip || 'unknown'}`;
       const attempt = resetAttempts.get(ipKey);
       if (attempt && attempt.until > Date.now()) {
-        return res.status(429).json({ success: false, error: { code: 'RESET_LOCKED', message: 'Demasiados intentos fallidos. Intenta de nuevo en 15 minutos.' } });
+        return res.status(429).json({
+          success: false,
+          error: {
+            code: 'RESET_LOCKED',
+            message: 'Demasiados intentos fallidos. Intenta de nuevo en 15 minutos.',
+          },
+        });
       }
       if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token.trim())) {
-        return res.status(400).json({ success: false, error: { code: 'TOKEN_REQUIRED', message: 'El código de seguridad es requerido.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'TOKEN_REQUIRED', message: 'El código de seguridad es requerido.' },
+        });
       }
-      if (typeof newPassword !== 'string' || newPassword.trim().length < 10 || newPassword.length > 100) {
-        return res.status(400).json({ success: false, error: { code: 'PASSWORD_TOO_SHORT', message: 'La nueva contraseña debe tener entre 10 y 100 caracteres.' } });
+      if (
+        typeof newPassword !== 'string' ||
+        newPassword.trim().length < 10 ||
+        newPassword.length > 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'PASSWORD_TOO_SHORT',
+            message: 'La nueva contraseña debe tener entre 10 y 100 caracteres.',
+          },
+        });
       }
 
       const result = await pgRepo.resetPasswordWithToken(token.trim(), newPassword);
       if (!result.success) {
         const prev = resetAttempts.get(ipKey) || { count: 0, until: 0 };
         const count = prev.count + 1;
-        resetAttempts.set(ipKey, count >= RESET_MAX_FAILS
-          ? { count, until: Date.now() + RESET_LOCK_MS }
-          : { count, until: 0 });
-        return res.status(400).json({ success: false, error: { code: 'RESET_FAILED', message: result.message } });
+        resetAttempts.set(
+          ipKey,
+          count >= RESET_MAX_FAILS
+            ? { count, until: Date.now() + RESET_LOCK_MS }
+            : { count, until: 0 }
+        );
+        return res
+          .status(400)
+          .json({ success: false, error: { code: 'RESET_FAILED', message: result.message } });
       }
 
       resetAttempts.delete(ipKey);
       res.json({ success: true, message: result.message });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'RESET_PASSWORD_ERROR', message: publicError(err) } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'RESET_PASSWORD_ERROR', message: publicError(err) },
+      });
     }
   });
 
@@ -640,14 +1006,21 @@ async function startServer() {
   app.get('/api/tutorings', requireDb, requireAuth, async (req, res) => {
     try {
       const actor = await pgRepo.getUserById((req as AuthenticatedRequest).user!.userId);
-      if (!actor) return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario no encontrado.' } });
+      if (!actor)
+        return res.status(401).json({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Usuario no encontrado.' },
+        });
       const tutorings = await pgRepo.getTutorings(actor);
       if (actor.role === UserRole.STUDENT) {
         for (const tutoring of tutorings) {
-          const isParticipant = tutoring.petitionerStudentId === actor.id || tutoring.assistants?.some((a) => a.studentId === actor.id);
+          const isParticipant =
+            tutoring.petitionerStudentId === actor.id ||
+            tutoring.assistants?.some((a) => a.studentId === actor.id);
           if (!isParticipant) {
             tutoring.petitionerStudentId = '';
-            if (tutoring.creatorRole !== UserRole.TEACHER) tutoring.petitionerStudentName = 'Estudiante FET';
+            if (tutoring.creatorRole !== UserRole.TEACHER)
+              tutoring.petitionerStudentName = 'Estudiante FET';
             tutoring.assistants = [];
             tutoring.ratings = [];
             tutoring.attachmentName = '';
@@ -659,7 +1032,10 @@ async function startServer() {
       }
       res.json({ success: true, data: tutorings });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'GET_TUTORINGS_ERROR', message: publicError(err) } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'GET_TUTORINGS_ERROR', message: publicError(err) },
+      });
     }
   });
 
@@ -669,500 +1045,1011 @@ async function startServer() {
       const subject = cleanStr(dto?.subject, 70);
       const details = cleanStr(dto?.details, 2000);
       if (!['INDIVIDUAL', 'GROUP'].includes(dto?.type)) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Debe elegir tutoría individual o grupal.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Debe elegir tutoría individual o grupal.' },
+        });
       }
       if (subject.length < 3) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Tema o asunto inválido.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Tema o asunto inválido.' },
+        });
       }
       if (details.length < 5) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Descripción inválida.' } });
+        return res.status(400).json({
+          success: false,
+          error: { code: 'BAD_REQUEST', message: 'Descripción inválida.' },
+        });
       }
       const attachErr = validateAttachment(dto?.attachmentName, dto?.attachmentUrl);
       if (attachErr) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: attachErr } });
+        return res
+          .status(400)
+          .json({ success: false, error: { code: 'BAD_REQUEST', message: attachErr } });
       }
       // Persistir adjunto en disco y guardar solo la ruta (compat: data-URLs antiguas siguen visibles)
       if (typeof dto?.attachmentUrl === 'string' && dto.attachmentUrl.startsWith('data:')) {
         try {
-          dto = { ...dto, attachmentUrl: saveAttachmentToDisk(String(dto.attachmentName), dto.attachmentUrl) };
+          dto = {
+            ...dto,
+            attachmentUrl: saveAttachmentToDisk(String(dto.attachmentName), dto.attachmentUrl),
+          };
         } catch (e: any) {
-          return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: e?.message || 'Adjunto inválido.' } });
+          return res.status(400).json({
+            success: false,
+            error: { code: 'BAD_REQUEST', message: e?.message || 'Adjunto inválido.' },
+          });
         }
       }
       const user = req.actor!;
       if (!user || (user.role !== UserRole.STUDENT && user.role !== UserRole.TEACHER)) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Se requiere una cuenta de estudiante o docente.' } });
+        return res.status(401).json({
+          success: false,
+          error: {
+            code: 'UNAUTHORIZED',
+            message: 'Se requiere una cuenta de estudiante o docente.',
+          },
+        });
       }
       const tutoring = await pgRepo.createTutoring(dto, user);
-      res.json({ success: true, data: tutoring, message: user.role === UserRole.TEACHER ? dto.targetStudentId ? 'Tutoría dirigida programada correctamente.' : 'Tutoría grupal aprobada y publicada.' : 'Solicitud de tutoría creada con éxito.' });
+      res.json({
+        success: true,
+        data: tutoring,
+        message:
+          user.role === UserRole.TEACHER
+            ? dto.targetStudentId
+              ? 'Tutoría dirigida programada correctamente.'
+              : 'Tutoría grupal aprobada y publicada.'
+            : 'Solicitud de tutoría creada con éxito.',
+      });
     } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'CREATE_TUTORING_ERROR', message: publicError(err) } });
+      res.status(400).json({
+        success: false,
+        error: { code: 'CREATE_TUTORING_ERROR', message: publicError(err) },
+      });
     }
   });
 
-  app.patch('/api/tutorings/:id/approve', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { space, block } = req.body;
-      const cleanSpace = cleanStr(space, 200);
-      const cleanBlock = cleanStr(block, 50);
-      if (!cleanSpace) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Salón o enlace requerido.' } });
+  app.patch(
+    '/api/tutorings/:id/approve',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { space, block } = req.body;
+        const cleanSpace = cleanStr(space, 200);
+        const cleanBlock = cleanStr(block, 50);
+        if (!cleanSpace) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'BAD_REQUEST', message: 'Salón o enlace requerido.' },
+          });
+        }
+        const approver = req.actor!;
+        if (!approver || (approver.role !== UserRole.ADMIN && approver.role !== UserRole.TEACHER)) {
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Permiso de administrador o docente requerido.',
+            },
+          });
+        }
+        const tutoring = await pgRepo.approveTutoring(
+          req.params.id,
+          cleanSpace,
+          approver,
+          cleanBlock
+        );
+        res.json({
+          success: true,
+          data: tutoring,
+          message: 'Tutoría aprobada y programada correctamente.',
+        });
+      } catch (err: any) {
+        res
+          .status(400)
+          .json({ success: false, error: { code: 'APPROVE_ERROR', message: publicError(err) } });
       }
-      const approver = req.actor!;
-      if (!approver || (approver.role !== UserRole.ADMIN && approver.role !== UserRole.TEACHER)) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Permiso de administrador o docente requerido.' } });
-      }
-      const tutoring = await pgRepo.approveTutoring(req.params.id, cleanSpace, approver, cleanBlock);
-      res.json({ success: true, data: tutoring, message: 'Tutoría aprobada y programada correctamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'APPROVE_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.patch('/api/tutorings/:id/cancel', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { reason } = req.body;
-      if (typeof reason !== 'string' || reason.trim().length < 4) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Debe indicar un motivo de cancelación detallado.' } });
+  app.patch(
+    '/api/tutorings/:id/cancel',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { reason } = req.body;
+        if (typeof reason !== 'string' || reason.trim().length < 4) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'BAD_REQUEST',
+              message: 'Debe indicar un motivo de cancelación detallado.',
+            },
+          });
+        }
+        const user = req.actor!;
+        if (!user) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Usuario no identificado.' },
+          });
+        }
+        const tutoring = await pgRepo.cancelTutoring(req.params.id, reason, user);
+        res.json({ success: true, data: tutoring, message: 'Tutoría cancelada correctamente.' });
+      } catch (err: any) {
+        res
+          .status(400)
+          .json({ success: false, error: { code: 'CANCEL_ERROR', message: publicError(err) } });
       }
-      const user = req.actor!;
-      if (!user) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario no identificado.' } });
-      }
-      const tutoring = await pgRepo.cancelTutoring(req.params.id, reason, user);
-      res.json({ success: true, data: tutoring, message: 'Tutoría cancelada correctamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'CANCEL_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.patch('/api/tutorings/:id/start', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const teacher = req.actor!;
-      if (!teacher) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Docente titular requerido.' } });
+  app.patch(
+    '/api/tutorings/:id/start',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const teacher = req.actor!;
+        if (!teacher) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'Docente titular requerido.' },
+          });
+        }
+        const tutoring = await pgRepo.startTutoring(req.params.id, teacher);
+        res.json({
+          success: true,
+          data: tutoring,
+          message: 'Tutoría iniciada. Sesión en progreso.',
+        });
+      } catch (err: any) {
+        res
+          .status(400)
+          .json({ success: false, error: { code: 'START_ERROR', message: publicError(err) } });
       }
-      const tutoring = await pgRepo.startTutoring(req.params.id, teacher);
-      res.json({ success: true, data: tutoring, message: 'Tutoría iniciada. Sesión en progreso.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'START_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.patch('/api/tutorings/:id/stop', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { teacherComment, records } = req.body;
-      const teacher = req.actor!;
-      if (!teacher) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Docente titular requerido.' } });
+  app.patch(
+    '/api/tutorings/:id/stop',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { teacherComment, records } = req.body;
+        const teacher = req.actor!;
+        if (!teacher) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'Docente titular requerido.' },
+          });
+        }
+        if (Array.isArray(records) && records.length > 0) {
+          await pgRepo.recordAssistance(req.params.id, records, teacher);
+        }
+        const tutoring = await pgRepo.finishTutoring(req.params.id, teacher, teacherComment);
+        res.json({ success: true, data: tutoring, message: 'Tutoría finalizada exitosamente.' });
+      } catch (err: any) {
+        res
+          .status(400)
+          .json({ success: false, error: { code: 'FINISH_ERROR', message: publicError(err) } });
       }
-      if (Array.isArray(records) && records.length > 0) {
-        await pgRepo.recordAssistance(req.params.id, records, teacher);
-      }
-      const tutoring = await pgRepo.finishTutoring(req.params.id, teacher, teacherComment);
-      res.json({ success: true, data: tutoring, message: 'Tutoría finalizada exitosamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'FINISH_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.post('/api/tutorings/:id/join', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const student = req.actor!;
-      if (!student) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Estudiante requerido.' } });
+  app.post(
+    '/api/tutorings/:id/join',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const student = req.actor!;
+        if (!student) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Estudiante requerido.' },
+          });
+        }
+        const tutoring = await pgRepo.joinTutoring(req.params.id, student);
+        res.json({
+          success: true,
+          data: tutoring,
+          message: 'Te has unido exitosamente a la tutoría.',
+        });
+      } catch (err: any) {
+        res
+          .status(400)
+          .json({ success: false, error: { code: 'JOIN_ERROR', message: publicError(err) } });
       }
-      const tutoring = await pgRepo.joinTutoring(req.params.id, student);
-      res.json({ success: true, data: tutoring, message: 'Te has unido exitosamente a la tutoría.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'JOIN_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.delete('/api/tutorings/:id/participants/me', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const student = req.actor!;
-      if (!student || student.role !== UserRole.STUDENT) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Solo el estudiante inscrito puede retirarse.' } });
+  app.delete(
+    '/api/tutorings/:id/participants/me',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const student = req.actor!;
+        if (!student || student.role !== UserRole.STUDENT) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'Solo el estudiante inscrito puede retirarse.' },
+          });
+        }
+        const tutoring = await pgRepo.withdrawFromTutoring(req.params.id, student);
+        res.json({ success: true, data: tutoring, message: 'Te retiraste de la tutoría grupal.' });
+      } catch (err: any) {
+        res
+          .status(400)
+          .json({ success: false, error: { code: 'WITHDRAW_ERROR', message: publicError(err) } });
       }
-      const tutoring = await pgRepo.withdrawFromTutoring(req.params.id, student);
-      res.json({ success: true, data: tutoring, message: 'Te retiraste de la tutoría grupal.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'WITHDRAW_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.post('/api/tutorings/:id/assistance', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { records } = req.body;
-      const teacher = req.actor!;
-      if (!teacher) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Docente titular requerido.' } });
+  app.post(
+    '/api/tutorings/:id/assistance',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { records } = req.body;
+        const teacher = req.actor!;
+        if (!teacher) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'Docente titular requerido.' },
+          });
+        }
+        const tutoring = await pgRepo.recordAssistance(req.params.id, records, teacher);
+        res.json({
+          success: true,
+          data: tutoring,
+          message: 'Asistencia actualizada correctamente.',
+        });
+      } catch (err: any) {
+        res
+          .status(400)
+          .json({ success: false, error: { code: 'ASSISTANCE_ERROR', message: publicError(err) } });
       }
-      const tutoring = await pgRepo.recordAssistance(req.params.id, records, teacher);
-      res.json({ success: true, data: tutoring, message: 'Asistencia actualizada correctamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'ASSISTANCE_ERROR', message: publicError(err) } });
     }
-  });
-
-  app.post('/api/tutorings/:id/rate', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { score, studentComment } = req.body;
-      if (!Number.isInteger(score) || score < 1 || score > 5) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'La calificación debe estar entre 1 y 5 estrellas.' } });
-      }
-      if (typeof studentComment !== 'string' || studentComment.trim().length < 5) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Agregue un comentario sobre su experiencia.' } });
-      }
-      const student = req.actor!;
-      if (!student) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Estudiante solicitante requerido.' } });
-      }
-      const tutoring = await pgRepo.rateTutoring({ tutoringId: req.params.id, score, studentComment }, student);
-      res.json({ success: true, data: tutoring, message: 'Gracias por calificar la tutoría.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'RATE_ERROR', message: publicError(err) } });
-    }
-  });
+  );
 
   // --- CATALOGS ---
-  app.get('/api/subjects', requireDb, asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await pgRepo.getSubjects() });
-  }));
+  app.get(
+    '/api/subjects',
+    requireDb,
+    asyncHandler(async (req, res) => {
+      res.json({ success: true, data: await pgRepo.getSubjects() });
+    })
+  );
 
-  app.post('/api/subjects', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId, ...dto } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.post(
+    '/api/subjects',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId, ...dto } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const subject = await pgRepo.createSubject(dto, admin);
+        res.json({
+          success: true,
+          data: subject,
+          message: `Asignatura "${subject.name}" creada con éxito.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'CREATE_SUBJECT_ERROR', message: publicError(err) },
+        });
       }
-      const subject = await pgRepo.createSubject(dto, admin);
-      res.json({ success: true, data: subject, message: `Asignatura "${subject.name}" creada con éxito.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'CREATE_SUBJECT_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.patch('/api/subjects/:id/toggle', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.patch(
+    '/api/subjects/:id/toggle',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const subject = await pgRepo.toggleSubjectActive(req.params.id, admin);
+        res.json({
+          success: true,
+          data: subject,
+          message: `Asignatura ${subject.isActive ? 'activada' : 'inhabilitada'}.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'TOGGLE_SUBJECT_ERROR', message: publicError(err) },
+        });
       }
-      const subject = await pgRepo.toggleSubjectActive(req.params.id, admin);
-      res.json({ success: true, data: subject, message: `Asignatura ${subject.isActive ? 'activada' : 'inhabilitada'}.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'TOGGLE_SUBJECT_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.delete('/api/subjects/:id', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.delete(
+    '/api/subjects/:id',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const subject = await pgRepo.deleteSubject(req.params.id, admin);
+        res.json({
+          success: true,
+          data: subject,
+          message: `Asignatura "${subject.name}" eliminada permanentemente.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'DELETE_SUBJECT_ERROR', message: publicError(err) },
+        });
       }
-      const subject = await pgRepo.deleteSubject(req.params.id, admin);
-      res.json({ success: true, data: subject, message: `Asignatura "${subject.name}" eliminada permanentemente.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'DELETE_SUBJECT_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
   // --- CAREERS ---
-  app.get('/api/careers', requireDb, asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await pgRepo.getCareers() });
-  }));
+  app.get(
+    '/api/careers',
+    requireDb,
+    asyncHandler(async (req, res) => {
+      res.json({ success: true, data: await pgRepo.getCareers() });
+    })
+  );
 
-  app.post('/api/careers', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId, ...dto } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.post(
+    '/api/careers',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId, ...dto } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const career = await pgRepo.createCareer(dto, admin);
+        res.json({
+          success: true,
+          data: career,
+          message: `Carrera "${career.name}" creada con éxito.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'CREATE_CAREER_ERROR', message: publicError(err) },
+        });
       }
-      const career = await pgRepo.createCareer(dto, admin);
-      res.json({ success: true, data: career, message: `Carrera "${career.name}" creada con éxito.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'CREATE_CAREER_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.put('/api/careers/:id', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId, ...dto } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.put(
+    '/api/careers/:id',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId, ...dto } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const career = await pgRepo.updateCareer(req.params.id, dto, admin);
+        res.json({
+          success: true,
+          data: career,
+          message: `Carrera "${career.name}" actualizada con éxito.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'UPDATE_CAREER_ERROR', message: publicError(err) },
+        });
       }
-      const career = await pgRepo.updateCareer(req.params.id, dto, admin);
-      res.json({ success: true, data: career, message: `Carrera "${career.name}" actualizada con éxito.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'UPDATE_CAREER_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.patch('/api/careers/:id/toggle', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.patch(
+    '/api/careers/:id/toggle',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const career = await pgRepo.toggleCareerActive(req.params.id, admin);
+        res.json({
+          success: true,
+          data: career,
+          message: `Carrera ${career.isActive ? 'activada' : 'inhabilitada'}.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'TOGGLE_CAREER_ERROR', message: publicError(err) },
+        });
       }
-      const career = await pgRepo.toggleCareerActive(req.params.id, admin);
-      res.json({ success: true, data: career, message: `Carrera ${career.isActive ? 'activada' : 'inhabilitada'}.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'TOGGLE_CAREER_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.delete('/api/careers/:id', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.delete(
+    '/api/careers/:id',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const career = await pgRepo.deleteCareer(req.params.id, admin);
+        res.json({
+          success: true,
+          data: career,
+          message: `Carrera "${career.name}" eliminada permanentemente.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'DELETE_CAREER_ERROR', message: publicError(err) },
+        });
       }
-      const career = await pgRepo.deleteCareer(req.params.id, admin);
-      res.json({ success: true, data: career, message: `Carrera "${career.name}" eliminada permanentemente.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'DELETE_CAREER_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.get('/api/schedules', requireDb, asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await pgRepo.getScheduleSlots() });
-  }));
+  app.get(
+    '/api/schedules',
+    requireDb,
+    asyncHandler(async (req, res) => {
+      res.json({ success: true, data: await pgRepo.getScheduleSlots() });
+    })
+  );
 
-  app.get('/api/sections', requireDb, asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await pgRepo.getSections() });
-  }));
+  app.get(
+    '/api/sections',
+    requireDb,
+    asyncHandler(async (req, res) => {
+      res.json({ success: true, data: await pgRepo.getSections() });
+    })
+  );
 
-  app.get('/api/availability', requireDb, requireAuth, asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await pgRepo.getTeacherAvailability() });
-  }));
+  app.get(
+    '/api/availability',
+    requireDb,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      res.json({ success: true, data: await pgRepo.getTeacherAvailability() });
+    })
+  );
 
-  app.patch('/api/availability/:id/toggle', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const actor = req.actor!;
-      if (!actor) return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' } });
-      const item = await pgRepo.toggleTeacherAvailability(req.params.id, actor);
-      res.json({ success: true, data: item, message: `Disponibilidad ${item.isAvailable ? 'activada' : 'desactivada'}.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'AVAILABILITY_ERROR', message: publicError(err) } });
+  app.patch(
+    '/api/availability/:id/toggle',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const actor = req.actor!;
+        if (!actor)
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' },
+          });
+        const item = await pgRepo.toggleTeacherAvailability(req.params.id, actor);
+        res.json({
+          success: true,
+          data: item,
+          message: `Disponibilidad ${item.isAvailable ? 'activada' : 'desactivada'}.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'AVAILABILITY_ERROR', message: publicError(err) },
+        });
+      }
     }
-  });
+  );
 
   app.post('/api/availability', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const { subjectCourseId, scheduleSlotId } = req.body;
       const teacher = req.actor!;
       if (!teacher || teacher.role !== UserRole.TEACHER) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Docente requerido.' } });
+        return res
+          .status(401)
+          .json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Docente requerido.' } });
       }
       const item = await pgRepo.addTeacherAvailability(teacher, subjectCourseId, scheduleSlotId);
       res.json({ success: true, data: item, message: 'Disponibilidad agregada exitosamente.' });
     } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'AVAILABILITY_ERROR', message: publicError(err) } });
+      res
+        .status(400)
+        .json({ success: false, error: { code: 'AVAILABILITY_ERROR', message: publicError(err) } });
     }
   });
 
-  app.delete('/api/availability/:id', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const teacher = req.actor!;
-      if (!teacher || (teacher.role !== UserRole.TEACHER && teacher.role !== UserRole.ADMIN)) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' } });
+  app.delete(
+    '/api/availability/:id',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const teacher = req.actor!;
+        if (!teacher || (teacher.role !== UserRole.TEACHER && teacher.role !== UserRole.ADMIN)) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' },
+          });
+        }
+        await pgRepo.deleteTeacherAvailability(req.params.id, teacher);
+        res.json({ success: true, data: true, message: 'Franja eliminada.' });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'AVAILABILITY_ERROR', message: publicError(err) },
+        });
       }
-      await pgRepo.deleteTeacherAvailability(req.params.id, teacher);
-      res.json({ success: true, data: true, message: 'Franja eliminada.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'AVAILABILITY_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.post('/api/availability/batch', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { subjectCourseId, scheduleSlotIds } = req.body;
-      const teacher = req.actor!;
-      if (!teacher || teacher.role !== UserRole.TEACHER) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Docente requerido.' } });
+  app.post(
+    '/api/availability/batch',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { subjectCourseId, scheduleSlotIds, customSlots } = req.body;
+        const teacher = req.actor!;
+        if (!teacher || teacher.role !== UserRole.TEACHER) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Docente requerido.' },
+          });
+        }
+        const items = Array.isArray(customSlots)
+          ? await pgRepo.setTeacherAvailabilityCustomBatch(teacher, subjectCourseId, customSlots)
+          : await pgRepo.setTeacherAvailabilityBatch(teacher, subjectCourseId, scheduleSlotIds);
+        res.json({
+          success: true,
+          data: items,
+          message: 'Disponibilidad configurada exitosamente.',
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'AVAILABILITY_ERROR', message: publicError(err) },
+        });
       }
-      const items = await pgRepo.setTeacherAvailabilityBatch(teacher, subjectCourseId, scheduleSlotIds);
-      res.json({ success: true, data: items, message: 'Disponibilidad configurada exitosamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'AVAILABILITY_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
   // --- TEACHER SUBJECTS (catálogo por docente) ---
-  app.get('/api/teachers/:id/subjects', requireDb, requireAuth, async (req, res) => {
+  app.get('/api/teachers/:id/subjects', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      const actor = req.actor!;
+      if (
+        actor.role !== UserRole.ADMIN &&
+        !(actor.role === UserRole.TEACHER && actor.id === req.params.id)
+      ) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'No tienes permiso para consultar estas asignaturas.' },
+        });
+      }
       const subjects = await pgRepo.getTeacherSubjects(req.params.id);
       res.json({ success: true, data: subjects });
     } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'TEACHER_SUBJECTS_ERROR', message: publicError(err) } });
+      res.status(400).json({
+        success: false,
+        error: { code: 'TEACHER_SUBJECTS_ERROR', message: publicError(err) },
+      });
     }
   });
 
-  app.put('/api/teachers/:id/subjects', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { subjectIds } = req.body;
-      const actor = req.actor!;
-      if (!actor) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' } });
+  app.put(
+    '/api/teachers/:id/subjects',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { subjectIds } = req.body;
+        const actor = req.actor!;
+        if (!actor) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' },
+          });
+        }
+        if (actor.role !== UserRole.ADMIN) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'Solo administración puede asignar materias a docentes.' },
+          });
+        }
+        if (!Array.isArray(subjectIds)) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'BAD_REQUEST', message: 'subjectIds requerido.' },
+          });
+        }
+        const subjects = await pgRepo.setTeacherSubjects(req.params.id, subjectIds, actor);
+        res.json({
+          success: true,
+          data: subjects,
+          message: 'Asignaturas del docente actualizadas correctamente.',
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'TEACHER_SUBJECTS_ERROR', message: publicError(err) },
+        });
       }
-      const isAdmin = actor.role === UserRole.ADMIN;
-      const isSelf = actor.id === req.params.id;
-      if (!isAdmin && !(isSelf && actor.role === UserRole.TEACHER)) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Permiso insuficiente.' } });
-      }
-      if (!Array.isArray(subjectIds)) {
-        return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'subjectIds requerido.' } });
-      }
-      const subjects = await pgRepo.setTeacherSubjects(req.params.id, subjectIds, actor);
-      res.json({ success: true, data: subjects, message: 'Asignaturas del docente actualizadas correctamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'TEACHER_SUBJECTS_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.put('/api/teachers/:id', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId, fullName, email, careerId, subjectIds } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.put(
+    '/api/teachers/:id',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId, fullName, email, careerId, subjectIds } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const user = await pgRepo.updateTeacherProfile(
+          req.params.id,
+          { fullName, email, careerId },
+          admin
+        );
+        if (Array.isArray(subjectIds)) {
+          await pgRepo.setTeacherSubjects(req.params.id, subjectIds, admin);
+        }
+        res.json({ success: true, data: user, message: 'Docente actualizado correctamente.' });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'UPDATE_TEACHER_ERROR', message: publicError(err) },
+        });
       }
-      const user = await pgRepo.updateTeacherProfile(req.params.id, { fullName, email, careerId }, admin);
-      if (Array.isArray(subjectIds)) {
-        await pgRepo.setTeacherSubjects(req.params.id, subjectIds, admin);
-      }
-      res.json({ success: true, data: user, message: 'Docente actualizado correctamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'UPDATE_TEACHER_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
   // --- USERS ---
-  app.get('/api/users', requireDb, requireAuth, asyncHandler(async (req, res) => {
-    const actor = await pgRepo.getUserById((req as AuthenticatedRequest).user!.userId);
-    if (!actor) return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario no encontrado.' } });
-    res.json({ success: true, data: await pgRepo.getUsersForActor(actor) });
-  }));
+  app.get(
+    '/api/users',
+    requireDb,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const actor = await pgRepo.getUserById((req as AuthenticatedRequest).user!.userId);
+      if (!actor)
+        return res.status(401).json({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Usuario no encontrado.' },
+        });
+      res.json({ success: true, data: await pgRepo.getUsersForActor(actor) });
+    })
+  );
 
-  app.put('/api/users/:id/profile', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { photoUrl, alias } = req.body;
-      if (photoUrl !== undefined && photoUrl !== null && photoUrl !== '') {
-        if (typeof photoUrl !== 'string' || photoUrl.length > 1_500_000 || !/^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(photoUrl)) {
-          return res.status(400).json({ success: false, error: { code: 'INVALID_PHOTO', message: 'La foto debe ser JPG, PNG o WebP y no superar 1 MB.' } });
+  app.put(
+    '/api/users/:id/profile',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { photoUrl, alias, fullName, email, account, careerId, semester } = req.body;
+        if (photoUrl !== undefined && photoUrl !== null && photoUrl !== '') {
+          if (
+            typeof photoUrl !== 'string' ||
+            photoUrl.length > 1_500_000 ||
+            !/^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(photoUrl)
+          ) {
+            return res.status(400).json({
+              success: false,
+              error: {
+                code: 'INVALID_PHOTO',
+                message: 'La foto debe ser JPG, PNG o WebP y no superar 1 MB.',
+              },
+            });
+          }
         }
+        if (alias !== undefined && (typeof alias !== 'string' || alias.length > 100)) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'INVALID_PROFILE', message: 'El nombre de perfil no es válido.' },
+          });
+        }
+        const actor = req.actor!;
+        if (!actor) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Usuario no autenticado.' },
+          });
+        }
+        const hasStudentFields = [fullName, email, account, careerId, semester].some(
+          (value) => value !== undefined
+        );
+        if (hasStudentFields) {
+          if (actor.role !== UserRole.ADMIN)
+            return res.status(403).json({
+              success: false,
+              error: { code: 'FORBIDDEN', message: 'Se requieren permisos de administrador.' },
+            });
+          if (
+            fullName !== undefined &&
+            (typeof fullName !== 'string' ||
+              fullName.trim().length < 3 ||
+              fullName.trim().length > 150)
+          )
+            return res.status(400).json({
+              success: false,
+              error: {
+                code: 'INVALID_STUDENT',
+                message: 'El nombre debe tener entre 3 y 150 caracteres.',
+              },
+            });
+          if (
+            email !== undefined &&
+            (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+          )
+            return res.status(400).json({
+              success: false,
+              error: {
+                code: 'INVALID_STUDENT',
+                message: 'Ingresa un correo electrónico válido.',
+              },
+            });
+          if (account !== undefined && (typeof account !== 'string' || account.trim().length > 50))
+            return res.status(400).json({
+              success: false,
+              error: {
+                code: 'INVALID_STUDENT',
+                message: 'El carnet no puede superar 50 caracteres.',
+              },
+            });
+          if (careerId !== undefined && (typeof careerId !== 'string' || careerId.length > 50))
+            return res.status(400).json({
+              success: false,
+              error: {
+                code: 'INVALID_STUDENT',
+                message: 'La carrera seleccionada no es válida.',
+              },
+            });
+          if (
+            semester !== undefined &&
+            (!Number.isInteger(semester) || semester < 0 || semester > 20)
+          )
+            return res.status(400).json({
+              success: false,
+              error: { code: 'INVALID_STUDENT', message: 'El semestre debe estar entre 0 y 20.' },
+            });
+        }
+        const updatedUser = await pgRepo.updateUserProfile(
+          req.params.id,
+          { photoUrl, alias, fullName, email, account, careerId, semester },
+          actor
+        );
+        res.json({
+          success: true,
+          data: updatedUser,
+          message: 'Perfil y foto actualizados exitosamente.',
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'UPDATE_PROFILE_ERROR', message: publicError(err) },
+        });
       }
-      if (alias !== undefined && (typeof alias !== 'string' || alias.length > 100)) {
-        return res.status(400).json({ success: false, error: { code: 'INVALID_PROFILE', message: 'El nombre de perfil no es válido.' } });
-      }
-      const actor = req.actor!;
-      if (!actor) {
-        return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario no autenticado.' } });
-      }
-      const updatedUser = await pgRepo.updateUserProfile(req.params.id, { photoUrl, alias }, actor);
-      res.json({ success: true, data: updatedUser, message: 'Perfil y foto actualizados exitosamente.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'UPDATE_PROFILE_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.patch('/api/users/:id/toggle', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.patch(
+    '/api/users/:id/toggle',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const user = await pgRepo.toggleUserActive(req.params.id, admin);
+        res.json({
+          success: true,
+          data: user,
+          message: `Usuario ${user.isActive ? 'activado' : 'desactivado'}.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'TOGGLE_USER_ERROR', message: publicError(err) },
+        });
       }
-      const user = await pgRepo.toggleUserActive(req.params.id, admin);
-      res.json({ success: true, data: user, message: `Usuario ${user.isActive ? 'activado' : 'desactivado'}.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'TOGGLE_USER_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
-  app.delete('/api/users/:id', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.delete(
+    '/api/users/:id',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const user = await pgRepo.deleteUser(req.params.id, admin);
+        res.json({
+          success: true,
+          data: user,
+          message: `Usuario "${user.fullName}" eliminado permanentemente.`,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'DELETE_USER_ERROR', message: publicError(err) },
+        });
       }
-      const user = await pgRepo.deleteUser(req.params.id, admin);
-      res.json({ success: true, data: user, message: `Usuario "${user.fullName}" eliminado permanentemente.` });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'DELETE_USER_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
   // --- NOTIFICATIONS ---
-  app.get('/api/notifications/:userId', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      if (req.user!.userId !== req.params.userId && req.user!.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'No puedes leer notificaciones de otro usuario.' } });
+  app.get(
+    '/api/notifications/:userId',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        if (req.user!.userId !== req.params.userId && req.user!.role !== UserRole.ADMIN) {
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'No puedes leer notificaciones de otro usuario.',
+            },
+          });
+        }
+        const list = await pgRepo.getNotifications(req.params.userId);
+        res.json({ success: true, data: list });
+      } catch (err: any) {
+        res.status(500).json({
+          success: false,
+          error: { code: 'NOTIFICATIONS_ERROR', message: publicError(err) },
+        });
       }
-      const list = await pgRepo.getNotifications(req.params.userId);
-      res.json({ success: true, data: list });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'NOTIFICATIONS_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
   app.patch('/api/notifications/:id/read', requireDb, requireAuth, async (req, res) => {
     try {
       const actor = await pgRepo.getUserById((req as AuthenticatedRequest).user!.userId);
-      if (!actor) return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' } });
+      if (!actor)
+        return res
+          .status(401)
+          .json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Usuario requerido.' } });
       await pgRepo.markNotificationRead(req.params.id, actor.id, actor.role === UserRole.ADMIN);
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'NOTIFICATIONS_ERROR', message: publicError(err) } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'NOTIFICATIONS_ERROR', message: publicError(err) },
+      });
     }
   });
 
-  app.post('/api/notifications/read-all/:userId', requireDb, requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      if (req.user!.userId !== req.params.userId && req.user!.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'No puedes modificar notificaciones de otro usuario.' } });
+  app.post(
+    '/api/notifications/read-all/:userId',
+    requireDb,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        if (req.user!.userId !== req.params.userId && req.user!.role !== UserRole.ADMIN) {
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'No puedes modificar notificaciones de otro usuario.',
+            },
+          });
+        }
+        await pgRepo.markAllNotificationsRead(req.params.userId);
+        res.json({ success: true });
+      } catch (err: any) {
+        res.status(500).json({
+          success: false,
+          error: { code: 'NOTIFICATIONS_ERROR', message: publicError(err) },
+        });
       }
-      await pgRepo.markAllNotificationsRead(req.params.userId);
-      res.json({ success: true });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'NOTIFICATIONS_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
   // --- BINNACLE ---
-  app.get('/api/binnacle', requireDb, requireRole(UserRole.ADMIN), asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await pgRepo.getBinnacle() });
-  }));
+  app.get(
+    '/api/binnacle',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    asyncHandler(async (req, res) => {
+      res.json({ success: true, data: await pgRepo.getBinnacle() });
+    })
+  );
 
   // --- INSTITUTION ---
-  app.get('/api/institution', requireDb, asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await pgRepo.getInstitution() });
-  }));
+  app.get(
+    '/api/institution',
+    requireDb,
+    asyncHandler(async (req, res) => {
+      res.json({ success: true, data: await pgRepo.getInstitution() });
+    })
+  );
 
-  app.put('/api/institution', requireDb, requireRole(UserRole.ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const { adminId, ...info } = req.body;
-      const admin = req.actor!;
-      if (!admin || admin.role !== UserRole.ADMIN) {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+  app.put(
+    '/api/institution',
+    requireDb,
+    requireRole(UserRole.ADMIN),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { adminId, ...info } = req.body;
+        const admin = req.actor!;
+        if (!admin || admin.role !== UserRole.ADMIN) {
+          return res
+            .status(403)
+            .json({ success: false, error: { code: 'FORBIDDEN', message: 'Admin requerido.' } });
+        }
+        const updated = await pgRepo.updateInstitution(info, admin);
+        res.json({ success: true, data: updated, message: 'Datos institucionales actualizados.' });
+      } catch (err: any) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INSTITUTION_ERROR', message: publicError(err) },
+        });
       }
-      const updated = await pgRepo.updateInstitution(info, admin);
-      res.json({ success: true, data: updated, message: 'Datos institucionales actualizados.' });
-    } catch (err: any) {
-      res.status(400).json({ success: false, error: { code: 'INSTITUTION_ERROR', message: publicError(err) } });
     }
-  });
+  );
 
   // --- ANALYTICS ---
   app.get('/api/analytics', requireDb, requireRole(UserRole.ADMIN), async (req, res) => {
@@ -1170,7 +2057,9 @@ async function startServer() {
       const data = await pgRepo.getAnalytics();
       res.json({ success: true, data });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: { code: 'ANALYTICS_ERROR', message: publicError(err) } });
+      res
+        .status(500)
+        .json({ success: false, error: { code: 'ANALYTICS_ERROR', message: publicError(err) } });
     }
   });
 
@@ -1181,45 +2070,59 @@ async function startServer() {
     }
     return next();
   };
-  app.get('/api/tests', testsGuard, asyncHandler(async (req, res) => {
-    const inMemory = runBusinessRulesTests();
-    let postgres: { total: number; passed: number; results: { name: string; success: boolean; message: string }[] } = {
-      total: 0,
-      passed: 0,
-      results: [
-        {
-          name: 'PostgreSQL no conectado',
-          success: false,
-          message: 'Los tests del camino real requieren PostgreSQL activo.'
-        }
-      ]
-    };
-    if (isDbConnected) {
-      postgres = await runPostgresBusinessRulesTests();
-    }
-    const results = [...inMemory.results, ...runAuthzTests().results, ...postgres.results];
-    res.json({ total: results.length, passed: results.filter((r) => r.success).length, results });
-  }));
+  app.get(
+    '/api/tests',
+    testsGuard,
+    asyncHandler(async (req, res) => {
+      const inMemory = runBusinessRulesTests();
+      let postgres: {
+        total: number;
+        passed: number;
+        results: { name: string; success: boolean; message: string }[];
+      } = {
+        total: 0,
+        passed: 0,
+        results: [
+          {
+            name: 'PostgreSQL no conectado',
+            success: false,
+            message: 'Los tests del camino real requieren PostgreSQL activo.',
+          },
+        ],
+      };
+      if (isDbConnected) {
+        postgres = await runPostgresBusinessRulesTests();
+      }
+      const results = [...inMemory.results, ...runAuthzTests().results, ...postgres.results];
+      res.json({ total: results.length, passed: results.filter((r) => r.success).length, results });
+    })
+  );
 
   // --- API 404 JSON (evita que rutas /api desconocidas devuelvan HTML o vacío) ---
   app.use('/api', (req, res) => {
     res.status(404).json({
       success: false,
-      error: { code: 'NOT_FOUND', message: `Ruta no encontrada: ${req.method} ${req.originalUrl}` }
+      error: { code: 'NOT_FOUND', message: `Ruta no encontrada: ${req.method} ${req.originalUrl}` },
     });
   });
 
   // --- Error handler global (captura rechazos async enviados con next(err)) ---
   app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error(`[Tutorías FET API] Error en ${req.method} ${req.originalUrl}:`, err?.message || err);
+    console.error(
+      `[Tutorías FET API] Error en ${req.method} ${req.originalUrl}:`,
+      err?.message || err
+    );
     res.status(500).json({
       success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Error interno del servidor.' }
+      error: { code: 'INTERNAL_ERROR', message: 'Error interno del servidor.' },
     });
   });
 
   // Vite middleware setup
   if (process.env.NODE_ENV !== 'production') {
+    // Vite is a development-only dependency. Dynamic loading keeps it out of the
+    // production runtime and prevents its development server from being reachable there.
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1233,8 +2136,9 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Tutorías FET server running on port ${PORT}`);
+  const listenHost = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
+  app.listen(PORT, listenHost, () => {
+    console.log(`Tutorías FET server running on ${listenHost}:${PORT}`);
   });
 }
 

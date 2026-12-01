@@ -16,7 +16,7 @@ import {
   Briefcase,
   Layers,
   X,
-  KeyRound
+  KeyRound,
 } from 'lucide-react';
 
 interface AuthViewProps {
@@ -25,10 +25,7 @@ interface AuthViewProps {
   initialMode?: 'login' | 'register';
 }
 
-export const AuthView: React.FC<AuthViewProps> = ({
-  onLoginSuccess,
-  initialMode = 'login'
-}) => {
+export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess, initialMode = 'login' }) => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>(initialMode);
 
   // Login form state
@@ -79,7 +76,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
       setResetToken(token);
       setForgotStep('reset');
       setShowForgotModal(true);
-      window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
+      window.history.replaceState(
+        {},
+        document.title,
+        `${window.location.pathname}${window.location.search}`
+      );
     }
   }, []);
 
@@ -98,9 +99,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
     if (res.success) {
       setForgotSuccess(res.message || 'Código enviado exitosamente.');
-      if (res.data?.debugToken) {
-        setResetToken(res.data.debugToken);
-      }
       setForgotStep('reset');
     } else {
       setForgotError(res.error?.message || 'Error al solicitar código.');
@@ -205,15 +203,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
       admissionDate: new Date().toISOString().split('T')[0],
       careerId,
       semester: Number(semester),
-      campusId: 'cmp-1'
+      campusId: 'cmp-1',
     });
     setRegLoading(false);
 
-    if (res.success && res.data) {
-      setRegSuccessMsg(`¡Estudiante ${res.data.fullName} registrado con éxito! Ahora inicia sesión con tus credenciales.`);
+    if (res.success) {
+      setRegSuccessMsg(res.message || 'Cuenta creada. Ya puedes iniciar sesión.');
       setTimeout(() => {
         setActiveTab('login');
-        setRegSuccessMsg(null);
         setLoginError(null);
       }, 900);
     } else {
@@ -222,7 +219,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#edf2ee] px-4 py-6 sm:px-6 sm:py-10">
+    <div className="min-h-screen flex items-center justify-center bg-app-background px-4 py-6 sm:px-6 sm:py-10">
       <div className="w-full max-w-5xl overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl flex flex-col md:flex-row">
         <aside
           className="relative hidden md:flex md:w-[40%] min-h-[560px] flex-col justify-between overflow-hidden bg-[#0d5c0b] bg-cover bg-center p-9 lg:p-12 text-white"
@@ -238,11 +235,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
             />
           </div>
           <div className="relative z-10 max-w-sm">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/75">Fundación Escuela Tecnológica</p>
-            <h1 className="mt-3 text-3xl lg:text-4xl font-bold leading-tight tracking-tight">Aprender juntos, avanzar más.</h1>
-            <p className="mt-4 text-sm leading-relaxed text-white/85">Conecta con docentes y encuentra acompañamiento para tus retos académicos.</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/75">
+              Fundación Escuela Tecnológica
+            </p>
+            <h1 className="mt-3 text-3xl lg:text-4xl font-bold leading-tight tracking-tight">
+              Aprender juntos, avanzar más.
+            </h1>
+            <p className="mt-4 text-sm leading-relaxed text-white/85">
+              Conecta con docentes y encuentra acompañamiento para tus retos académicos.
+            </p>
           </div>
-          <p className="relative z-10 text-xs text-white/65">Plataforma institucional de tutorías</p>
+          <p className="relative z-10 text-xs text-white/65">
+            Plataforma institucional de tutorías
+          </p>
         </aside>
 
         <section className="min-w-0 flex-1 px-6 py-7 sm:px-10 sm:py-9 lg:px-14 lg:py-12">
@@ -254,7 +259,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
               <span className="text-sm font-bold text-slate-900">Tutorías FET</span>
             </div>
             <div className="flex items-center gap-1.5 text-xs sm:text-sm">
-              <span className="text-slate-500">{activeTab === 'login' ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}</span>
+              <span className="text-slate-500">
+                {activeTab === 'login' ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}
+              </span>
               <button
                 id="auth-mode-toggle"
                 type="button"
@@ -275,9 +282,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           {activeTab === 'login' && (
             <div className="mx-auto w-full max-w-md space-y-6 animate-in fade-in duration-150">
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                  Iniciar sesión
-                </h2>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900">Iniciar sesión</h2>
                 <p className="text-sm text-slate-500 mt-1">
                   Ingresa tus credenciales para continuar
                 </p>
@@ -293,7 +298,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   <span>{loginError}</span>
                 </div>
               )}
-
+              {regSuccessMsg && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-xs font-medium text-brand-800"
+                >
+                  {regSuccessMsg}
+                </div>
+              )}
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div>
                   <label
@@ -349,7 +361,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
-                      {showPassword ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
+                      {showPassword ? (
+                        <EyeOff aria-hidden="true" className="w-4 h-4" />
+                      ) : (
+                        <Eye aria-hidden="true" className="w-4 h-4" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -397,7 +413,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   )}
                 </button>
               </form>
-
             </div>
           )}
 
@@ -405,54 +420,54 @@ export const AuthView: React.FC<AuthViewProps> = ({
           {activeTab === 'register' && (
             <div className="mx-auto w-full max-w-xl space-y-5 animate-in fade-in duration-150">
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                  Crear cuenta
-                </h2>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900">Crear cuenta</h2>
                 <p className="text-sm text-slate-500 mt-1">
                   Ingresa tus datos esenciales para registrarte como estudiante
                 </p>
               </div>
 
-              <form onSubmit={handleRegisterSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
-
-              {/* Career selector */}
-              <div>
-                <label
-                  htmlFor="reg-career"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Carrera
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <Briefcase aria-hidden="true" className="w-4 h-4" />
-                  </div>
-                  <select
-                    id="reg-career"
-                    value={careerId}
-                    onChange={(e) => {
-                      setCareerId(e.target.value);
-                      setSemester(1);
-                    }}
-                    required
-                    className="w-full text-sm rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-slate-900 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+              <form
+                onSubmit={handleRegisterSubmit}
+                className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4"
+              >
+                {/* Career selector */}
+                <div>
+                  <label
+                    htmlFor="reg-career"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    <option value="" disabled>
-                      Selecciona tu carrera
-                    </option>
-                    {careers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                    Carrera
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Briefcase aria-hidden="true" className="w-4 h-4" />
+                    </div>
+                    <select
+                      id="reg-career"
+                      value={careerId}
+                      onChange={(e) => {
+                        setCareerId(e.target.value);
+                        setSemester(1);
+                      }}
+                      required
+                      className="w-full text-sm rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-slate-900 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+                    >
+                      <option value="" disabled>
+                        Selecciona tu carrera
                       </option>
-                    ))}
-                  </select>
+                      {careers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
 
-              {/* Semester selector */}
-              <div>
-                <label
-                  htmlFor="reg-semester"
+                {/* Semester selector */}
+                <div>
+                  <label
+                    htmlFor="reg-semester"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
                     Semestre que cursas
@@ -483,28 +498,28 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   </div>
                 </div>
 
-              {/* Messages */}
-              {regSuccessMsg && (
-                <div
-                  id="alert-register-success"
-                  className="sm:col-span-2 p-3 bg-brand-50 border border-brand-200 rounded-xl flex items-center gap-2 text-xs text-brand-700 font-semibold animate-in fade-in"
-                >
-                  <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-brand-700 shrink-0" />
-                  <span>{regSuccessMsg}</span>
-                </div>
-              )}
+                {/* Messages */}
+                {regSuccessMsg && (
+                  <div
+                    id="alert-register-success"
+                    className="sm:col-span-2 p-3 bg-brand-50 border border-brand-200 rounded-xl flex items-center gap-2 text-xs text-brand-700 font-semibold animate-in fade-in"
+                  >
+                    <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-brand-700 shrink-0" />
+                    <span>{regSuccessMsg}</span>
+                  </div>
+                )}
 
-              {regError && (
-                <div
-                  id="alert-register-error"
-                  className="sm:col-span-2 p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger animate-in fade-in"
-                >
-                  <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{regError}</span>
-                </div>
-              )}
+                {regError && (
+                  <div
+                    id="alert-register-error"
+                    className="sm:col-span-2 p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger animate-in fade-in"
+                  >
+                    <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{regError}</span>
+                  </div>
+                )}
 
-              {/* Simple unified form */}
+                {/* Simple unified form */}
                 <div>
                   <label
                     htmlFor="reg-fullname"
@@ -529,28 +544,28 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   </div>
                 </div>
 
-                  <div>
-                    <label
-                      htmlFor="reg-account"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Carnet Institucional
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                        <CreditCard aria-hidden="true" className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="reg-account"
-                        type="text"
-                        value={account}
-                        onChange={(e) => setAccount(e.target.value)}
-                        placeholder="Carnet institucional"
-                        required
-                        className="w-full min-w-0 text-sm rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600 uppercase font-mono"
-                      />
+                <div>
+                  <label
+                    htmlFor="reg-account"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Carnet Institucional
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <CreditCard aria-hidden="true" className="w-4 h-4" />
                     </div>
+                    <input
+                      id="reg-account"
+                      type="text"
+                      value={account}
+                      onChange={(e) => setAccount(e.target.value)}
+                      placeholder="Carnet institucional"
+                      required
+                      className="w-full min-w-0 text-sm rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600 uppercase font-mono"
+                    />
                   </div>
+                </div>
 
                 <div className="sm:col-span-2">
                   <label
@@ -578,73 +593,85 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   </div>
                 </div>
 
-                  <div>
-                    <label
-                      htmlFor="reg-password"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Contraseña
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                        <Lock aria-hidden="true" className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="reg-password"
-                        type={showRegPassword ? 'text' : 'password'}
-                        name="new-password"
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Contraseña"
-                        required
-                        minLength={10}
-                        className="w-full min-w-0 text-sm rounded-lg border border-slate-300 pl-9 pr-9 py-2 text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600"
-                      />
-                      <button
-                        type="button"
-                        aria-label={showRegPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                        onClick={() => setShowRegPassword(!showRegPassword)}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {showRegPassword ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
-                      </button>
+                <div>
+                  <label
+                    htmlFor="reg-password"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Contraseña
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Lock aria-hidden="true" className="w-4 h-4" />
                     </div>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="reg-confirm-password"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    <input
+                      id="reg-password"
+                      type={showRegPassword ? 'text' : 'password'}
+                      name="new-password"
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Contraseña"
+                      required
+                      minLength={10}
+                      className="w-full min-w-0 text-sm rounded-lg border border-slate-300 pl-9 pr-9 py-2 text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showRegPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      onClick={() => setShowRegPassword(!showRegPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
-                      Confirmar contraseña
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                        <Lock aria-hidden="true" className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="reg-confirm-password"
-                        type={showConfirmRegPassword ? 'text' : 'password'}
-                        name="confirm-password"
-                        autoComplete="new-password"
-                        value={confirmRegPassword}
-                        onChange={(e) => setConfirmRegPassword(e.target.value)}
-                        placeholder="Confirmar contraseña"
-                        required
-                        minLength={10}
-                        aria-invalid={confirmRegPassword.length > 0 && password !== confirmRegPassword}
-                        className="w-full min-w-0 text-sm rounded-lg border border-slate-300 pl-9 pr-9 py-2 text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600"
-                      />
-                      <button
-                        type="button"
-                        aria-label={showConfirmRegPassword ? 'Ocultar confirmación' : 'Mostrar confirmación'}
-                        onClick={() => setShowConfirmRegPassword(!showConfirmRegPassword)}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {showConfirmRegPassword ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
-                      </button>
-                    </div>
+                      {showRegPassword ? (
+                        <EyeOff aria-hidden="true" className="w-4 h-4" />
+                      ) : (
+                        <Eye aria-hidden="true" className="w-4 h-4" />
+                      )}
+                    </button>
                   </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="reg-confirm-password"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Confirmar contraseña
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Lock aria-hidden="true" className="w-4 h-4" />
+                    </div>
+                    <input
+                      id="reg-confirm-password"
+                      type={showConfirmRegPassword ? 'text' : 'password'}
+                      name="confirm-password"
+                      autoComplete="new-password"
+                      value={confirmRegPassword}
+                      onChange={(e) => setConfirmRegPassword(e.target.value)}
+                      placeholder="Confirmar contraseña"
+                      required
+                      minLength={10}
+                      aria-invalid={
+                        confirmRegPassword.length > 0 && password !== confirmRegPassword
+                      }
+                      className="w-full min-w-0 text-sm rounded-lg border border-slate-300 pl-9 pr-9 py-2 text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600"
+                    />
+                    <button
+                      type="button"
+                      aria-label={
+                        showConfirmRegPassword ? 'Ocultar confirmación' : 'Mostrar confirmación'
+                      }
+                      onClick={() => setShowConfirmRegPassword(!showConfirmRegPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showConfirmRegPassword ? (
+                        <EyeOff aria-hidden="true" className="w-4 h-4" />
+                      ) : (
+                        <Eye aria-hidden="true" className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
                 <button
                   id="btn-submit-register"
                   type="submit"
@@ -664,7 +691,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   )}
                 </button>
               </form>
-
             </div>
           )}
         </section>
@@ -672,7 +698,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
       {/* MODAL: RECUPERACIÓN DE CONTRASEÑA */}
       {showForgotModal && (
-        <div onClick={(event) => { if (event.target === event.currentTarget) setShowForgotModal(false); }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+        <div
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setShowForgotModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in"
+        >
           <div className="bg-white border border-stone-200 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 animate-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div className="flex items-center gap-2">
@@ -680,11 +711,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   <KeyRound aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Restablecer Contraseña
-                  </h3>
+                  <h3 className="text-sm font-bold text-slate-900">Restablecer Contraseña</h3>
                   <p className="text-[11px] text-slate-500">
-                    {forgotStep === 'request' ? 'Paso 1: Solicitud de código' : 'Paso 2: Definir nueva clave'}
+                    {forgotStep === 'request'
+                      ? 'Paso 1: Solicitud de código'
+                      : 'Paso 2: Definir nueva clave'}
                   </p>
                 </div>
               </div>
@@ -699,7 +730,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
 
             {forgotError && (
-              <div role="alert" className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger animate-in fade-in">
+              <div
+                role="alert"
+                className="p-3 bg-danger-soft border border-danger-border rounded-xl flex items-start gap-2 text-xs text-danger animate-in fade-in"
+              >
                 <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{forgotError}</span>
               </div>
@@ -716,7 +750,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
             {forgotStep === 'request' && (
               <form onSubmit={handleRequestReset} className="space-y-4">
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Ingresa tu correo institucional o carnet. Te enviaremos un código de seguridad para restablecer el acceso a tu cuenta.
+                  Ingresa tu correo institucional o carnet. Te enviaremos un código de seguridad
+                  para restablecer el acceso a tu cuenta.
                 </p>
 
                 <div>

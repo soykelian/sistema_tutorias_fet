@@ -10,7 +10,7 @@ import {
   Tutoring,
   TutoringStatus,
   User,
-  UserRole
+  UserRole,
 } from '../../types';
 import { CAREERS } from './careers-data';
 import {
@@ -21,7 +21,7 @@ import {
   INITIAL_SUBJECTS,
   INITIAL_TEACHER_AVAILABILITY,
   INITIAL_TUTORINGS,
-  INITIAL_USERS
+  INITIAL_USERS,
 } from './initial-data';
 
 export class AppDatabase {
@@ -60,7 +60,7 @@ export class AppDatabase {
         content:
           'Su tutoría sobre Polimorfismo (#14) fue aprobada para la fecha programada. Enlace virtual asignado.',
         isRead: false,
-        createdAt: '2026-09-01 12:00'
+        createdAt: '2026-09-01 12:00',
       },
       {
         id: 'notif-2',
@@ -69,8 +69,8 @@ export class AppDatabase {
         content:
           'Se le ha asignado la tutoría #14 con Dennis M. Andino para el horario 14:00 - 15:00.',
         isRead: false,
-        createdAt: '2026-09-01 12:00'
-      }
+        createdAt: '2026-09-01 12:00',
+      },
     ];
   }
 
@@ -90,7 +90,12 @@ export class AppDatabase {
     this.listeners.forEach((fn) => fn());
   }
 
-  public logBinnacle(typeEvent: string, description: string, username: string, ipAddress: string = '127.0.0.1'): void {
+  public logBinnacle(
+    typeEvent: string,
+    description: string,
+    username: string,
+    ipAddress: string = '127.0.0.1'
+  ): void {
     const now = new Date();
     const dateEvent = now.toISOString().split('T')[0];
     const hourEvent = now.toTimeString().split(' ')[0].substring(0, 5);
@@ -102,11 +107,16 @@ export class AppDatabase {
       username,
       ipAddress,
       dateEvent,
-      hourEvent
+      hourEvent,
     });
   }
 
-  public addNotification(destinationUserId: string, subject: string, content: string, tutoringId?: string): void {
+  public addNotification(
+    destinationUserId: string,
+    subject: string,
+    content: string,
+    tutoringId?: string
+  ): void {
     const notif: Notification = {
       id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       destinationUserId,
@@ -114,7 +124,7 @@ export class AppDatabase {
       content,
       tutoringId,
       isRead: false,
-      createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
+      createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
     };
     this.notifications.unshift(notif);
   }
@@ -124,7 +134,7 @@ export class AppDatabase {
     if (idx === -1) throw new Error('Usuario no encontrado');
     this.users[idx] = {
       ...this.users[idx],
-      ...data
+      ...data,
     };
     this.notify();
     return this.users[idx];

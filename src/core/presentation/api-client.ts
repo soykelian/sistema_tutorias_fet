@@ -10,14 +10,13 @@ import {
   TeacherAvailability,
   Tutoring,
   User,
-  UserRole
+  UserRole,
 } from '../types';
 import { RegisterStudentDto } from '../application/use-cases/register-student.use-case';
 import { RegisterTeacherDto } from '../application/use-cases/register-teacher.use-case';
 import { CreateTutoringDto } from '../application/use-cases/create-tutoring.use-case';
 import { CreateSubjectDto } from '../application/use-cases/create-subject.use-case';
 import { AssistanceRecordItem } from '../application/use-cases/record-assistance.use-case';
-import { RateTutoringDto } from '../application/use-cases/rate-tutoring.use-case';
 import { db } from '../infrastructure/database/database';
 import { runBusinessRulesTests } from '../tests/business-rules.test';
 
@@ -27,12 +26,14 @@ let slowApiRequests = 0;
 
 function emitApiActivity() {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent('gt:api-activity', {
-    detail: {
-      active: activeApiRequests > 0,
-      busy: activeApiRequests > 0 && slowApiRequests > 0
-    }
-  }));
+  window.dispatchEvent(
+    new CustomEvent('gt:api-activity', {
+      detail: {
+        active: activeApiRequests > 0,
+        busy: activeApiRequests > 0 && slowApiRequests > 0,
+      },
+    })
+  );
 }
 
 function getStoredToken(): string | null {
@@ -68,9 +69,9 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<ApiR
       headers: {
         'Content-Type': 'application/json',
         ...authHeaders,
-        ...(options?.headers || {})
+        ...(options?.headers || {}),
       },
-      ...options
+      ...options,
     });
 
     const data = await res.json();
@@ -81,8 +82,8 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<ApiR
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: err.message || 'Error al comunicarse con el servidor backend.'
-      }
+        message: err.message || 'Error al comunicarse con el servidor backend.',
+      },
     };
   } finally {
     if (tracksActivity) {
@@ -105,7 +106,11 @@ export class ApiClient {
       const res = await fetch(`${BASE_URL}/health`);
       return await res.json();
     } catch {
-      return { status: 'error', database: 'Desconectado', error: 'No se pudo conectar con el servidor' };
+      return {
+        status: 'error',
+        database: 'Desconectado',
+        error: 'No se pudo conectar con el servidor',
+      };
     }
   }
 
@@ -117,7 +122,7 @@ export class ApiClient {
   ): Promise<ApiResponse<User>> {
     const res = await request<User & { token?: string }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username: identity, password, role })
+      body: JSON.stringify({ username: identity, password, role }),
     });
     if (res.success && res.data) {
       // Solo-cookie: no se persiste token en localStorage; la cookie HttpOnly la maneja el navegador.
@@ -131,16 +136,25 @@ export class ApiClient {
     return request<User>('/auth/me');
   }
 
-  public static async registerStudent(dto: RegisterStudentDto): Promise<ApiResponse<User>> {
-    const res = await request<User & { token?: string }>('/auth/register', {
+  public static async registerStudent(dto: RegisterStudentDto): Promise<ApiResponse<void>> {
+    return request<void>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(dto)
+      body: JSON.stringify(dto),
     });
-    if (res.success && res.data) {
-      // Solo-cookie: no se persiste token en localStorage.
-      ApiClient.notifyListeners();
-    }
-    return res;
+  }
+
+  public static async verifyEmail(token: string): Promise<ApiResponse<void>> {
+    return request<void>('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  public static async resendEmailVerification(identity: string): Promise<ApiResponse<void>> {
+    return request<void>('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ identity }),
+    });
   }
 
   public static async registerStudentByAdmin(
@@ -148,7 +162,7 @@ export class ApiClient {
   ): Promise<ApiResponse<User & { temporaryPassword: string }>> {
     const res = await request<User & { temporaryPassword: string }>('/admin/students', {
       method: 'POST',
-      body: JSON.stringify(dto)
+      body: JSON.stringify(dto),
     });
     if (res.success) ApiClient.notifyListeners();
     return res;
@@ -159,7 +173,7 @@ export class ApiClient {
   ): Promise<ApiResponse<User & { temporaryPassword?: string }>> {
     const res = await request<User & { temporaryPassword?: string }>('/auth/register-teacher', {
       method: 'POST',
-      body: JSON.stringify(dto)
+      body: JSON.stringify(dto),
     });
     if (res.success && res.data) {
       ApiClient.notifyListeners();
@@ -180,11 +194,12 @@ export class ApiClient {
 
   public static async changePassword(
     newPassword: string,
-    confirmPassword?: string
+    confirmPassword?: string,
+    currentPassword?: string
   ): Promise<ApiResponse<User>> {
     const res = await request<User & { token?: string }>('/auth/change-password', {
       method: 'POST',
-      body: JSON.stringify({ newPassword, confirmPassword })
+      body: JSON.stringify({ newPassword, confirmPassword, currentPassword }),
     });
     if (res.success && res.data) {
       // Solo-cookie: no se persiste token en localStorage.
@@ -196,23 +211,26 @@ export class ApiClient {
   public static async refreshSession(): Promise<ApiResponse<User>> {
     const res = await request<User>('/auth/refresh', {
       method: 'POST',
-      body: JSON.stringify({})
+      body: JSON.stringify({}),
     });
     if (res.success) ApiClient.notifyListeners();
     return res;
   }
 
-  public static async forgotPassword(identity: string): Promise<ApiResponse<{ debugToken?: string }>> {
-    return request<{ debugToken?: string }>('/auth/forgot-password', {
+  public static async forgotPassword(identity: string): Promise<ApiResponse<void>> {
+    return request<void>('/auth/forgot-password', {
       method: 'POST',
-      body: JSON.stringify({ identity })
+      body: JSON.stringify({ identity }),
     });
   }
 
-  public static async resetPassword(token: string, newPassword: string): Promise<ApiResponse<void>> {
+  public static async resetPassword(
+    token: string,
+    newPassword: string
+  ): Promise<ApiResponse<void>> {
     return request<void>('/auth/reset-password', {
       method: 'POST',
-      body: JSON.stringify({ token, newPassword })
+      body: JSON.stringify({ token, newPassword }),
     });
   }
 
@@ -230,52 +248,78 @@ export class ApiClient {
     return request<Tutoring[]>('/tutorings');
   }
 
-  public static async createTutoring(dto: CreateTutoringDto, user: User): Promise<ApiResponse<Tutoring>> {
+  public static async createTutoring(
+    dto: CreateTutoringDto,
+    user: User
+  ): Promise<ApiResponse<Tutoring>> {
     return request<Tutoring>('/tutorings', {
       method: 'POST',
-      body: JSON.stringify({ ...dto, petitionerId: user.id })
+      body: JSON.stringify({ ...dto, petitionerId: user.id }),
     });
   }
 
-  public static async approveTutoring(tutoringId: string, space: string, approver: User, block: string = '', _maxParticipants?: number): Promise<ApiResponse<Tutoring>> {
+  public static async approveTutoring(
+    tutoringId: string,
+    space: string,
+    approver: User,
+    block: string = '',
+    _maxParticipants?: number
+  ): Promise<ApiResponse<Tutoring>> {
     return request<Tutoring>(`/tutorings/${tutoringId}/approve`, {
       method: 'PATCH',
-      body: JSON.stringify({ space, block, approverId: approver.id })
+      body: JSON.stringify({ space, block, approverId: approver.id }),
     });
   }
 
-  public static async cancelTutoring(tutoringId: string, reason: string, user: User): Promise<ApiResponse<Tutoring>> {
+  public static async cancelTutoring(
+    tutoringId: string,
+    reason: string,
+    user: User
+  ): Promise<ApiResponse<Tutoring>> {
     return request<Tutoring>(`/tutorings/${tutoringId}/cancel`, {
       method: 'PATCH',
-      body: JSON.stringify({ reason, userId: user.id })
+      body: JSON.stringify({ reason, userId: user.id }),
     });
   }
 
-  public static async startTutoring(tutoringId: string, teacher: User): Promise<ApiResponse<Tutoring>> {
+  public static async startTutoring(
+    tutoringId: string,
+    teacher: User
+  ): Promise<ApiResponse<Tutoring>> {
     return request<Tutoring>(`/tutorings/${tutoringId}/start`, {
       method: 'PATCH',
-      body: JSON.stringify({ teacherId: teacher.id })
+      body: JSON.stringify({ teacherId: teacher.id }),
     });
   }
 
-  public static async finishTutoring(tutoringId: string, teacher: User, teacherComment?: string, records?: AssistanceRecordItem[]): Promise<ApiResponse<Tutoring>> {
+  public static async finishTutoring(
+    tutoringId: string,
+    teacher: User,
+    teacherComment?: string,
+    records?: AssistanceRecordItem[]
+  ): Promise<ApiResponse<Tutoring>> {
     return request<Tutoring>(`/tutorings/${tutoringId}/stop`, {
       method: 'PATCH',
-      body: JSON.stringify({ teacherId: teacher.id, teacherComment, records })
+      body: JSON.stringify({ teacherId: teacher.id, teacherComment, records }),
     });
   }
 
-  public static async joinTutoring(tutoringId: string, student: User): Promise<ApiResponse<Tutoring>> {
+  public static async joinTutoring(
+    tutoringId: string,
+    student: User
+  ): Promise<ApiResponse<Tutoring>> {
     return request<Tutoring>(`/tutorings/${tutoringId}/join`, {
       method: 'POST',
-      body: JSON.stringify({ studentId: student.id })
+      body: JSON.stringify({ studentId: student.id }),
     });
   }
 
-  public static async withdrawFromTutoring(tutoringId: string): Promise<ApiResponse<{ id: string }>> {
+  public static async withdrawFromTutoring(
+    tutoringId: string
+  ): Promise<ApiResponse<{ id: string }>> {
     return request<{ id: string }>(`/tutorings/${tutoringId}/participants/me`, {
       method: 'DELETE',
-      body: JSON.stringify({})
+      body: JSON.stringify({}),
     });
   }
 
@@ -286,14 +330,7 @@ export class ApiClient {
   ): Promise<ApiResponse<Tutoring>> {
     return request<Tutoring>(`/tutorings/${tutoringId}/assistance`, {
       method: 'POST',
-      body: JSON.stringify({ records, teacherId: teacher.id })
-    });
-  }
-
-  public static async rateTutoring(dto: RateTutoringDto, student: User): Promise<ApiResponse<Tutoring>> {
-    return request<Tutoring>(`/tutorings/${dto.tutoringId}/rate`, {
-      method: 'POST',
-      body: JSON.stringify({ score: dto.score, studentComment: dto.studentComment, studentId: student.id })
+      body: JSON.stringify({ records, teacherId: teacher.id }),
     });
   }
 
@@ -302,10 +339,13 @@ export class ApiClient {
     return request<SubjectCourse[]>('/subjects');
   }
 
-  public static async createSubject(dto: CreateSubjectDto, adminUser: User): Promise<ApiResponse<SubjectCourse>> {
+  public static async createSubject(
+    dto: CreateSubjectDto,
+    adminUser: User
+  ): Promise<ApiResponse<SubjectCourse>> {
     const res = await request<SubjectCourse>('/subjects', {
       method: 'POST',
-      body: JSON.stringify({ ...dto, adminId: adminUser.id })
+      body: JSON.stringify({ ...dto, adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -313,10 +353,13 @@ export class ApiClient {
     return res;
   }
 
-  public static async toggleSubjectActive(subjectId: string, adminUser: User): Promise<ApiResponse<SubjectCourse>> {
+  public static async toggleSubjectActive(
+    subjectId: string,
+    adminUser: User
+  ): Promise<ApiResponse<SubjectCourse>> {
     const res = await request<SubjectCourse>(`/subjects/${subjectId}/toggle`, {
       method: 'PATCH',
-      body: JSON.stringify({ adminId: adminUser.id })
+      body: JSON.stringify({ adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -324,10 +367,13 @@ export class ApiClient {
     return res;
   }
 
-  public static async deleteSubject(subjectId: string, adminUser: User): Promise<ApiResponse<SubjectCourse>> {
+  public static async deleteSubject(
+    subjectId: string,
+    adminUser: User
+  ): Promise<ApiResponse<SubjectCourse>> {
     const res = await request<SubjectCourse>(`/subjects/${subjectId}`, {
       method: 'DELETE',
-      body: JSON.stringify({ adminId: adminUser.id })
+      body: JSON.stringify({ adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -346,7 +392,7 @@ export class ApiClient {
   ): Promise<ApiResponse<Career>> {
     const res = await request<Career>('/careers', {
       method: 'POST',
-      body: JSON.stringify({ ...dto, adminId: adminUser.id })
+      body: JSON.stringify({ ...dto, adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -361,7 +407,7 @@ export class ApiClient {
   ): Promise<ApiResponse<Career>> {
     const res = await request<Career>(`/careers/${careerId}`, {
       method: 'PUT',
-      body: JSON.stringify({ ...dto, adminId: adminUser.id })
+      body: JSON.stringify({ ...dto, adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -369,10 +415,13 @@ export class ApiClient {
     return res;
   }
 
-  public static async toggleCareerActive(careerId: string, adminUser: User): Promise<ApiResponse<Career>> {
+  public static async toggleCareerActive(
+    careerId: string,
+    adminUser: User
+  ): Promise<ApiResponse<Career>> {
     const res = await request<Career>(`/careers/${careerId}/toggle`, {
       method: 'PATCH',
-      body: JSON.stringify({ adminId: adminUser.id })
+      body: JSON.stringify({ adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -380,10 +429,13 @@ export class ApiClient {
     return res;
   }
 
-  public static async deleteCareer(careerId: string, adminUser: User): Promise<ApiResponse<Career>> {
+  public static async deleteCareer(
+    careerId: string,
+    adminUser: User
+  ): Promise<ApiResponse<Career>> {
     const res = await request<Career>(`/careers/${careerId}`, {
       method: 'DELETE',
-      body: JSON.stringify({ adminId: adminUser.id })
+      body: JSON.stringify({ adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -403,9 +455,11 @@ export class ApiClient {
     return request<TeacherAvailability[]>('/availability');
   }
 
-  public static async toggleTeacherAvailability(id: string): Promise<ApiResponse<TeacherAvailability>> {
+  public static async toggleTeacherAvailability(
+    id: string
+  ): Promise<ApiResponse<TeacherAvailability>> {
     const res = await request<TeacherAvailability>(`/availability/${id}/toggle`, {
-      method: 'PATCH'
+      method: 'PATCH',
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -420,7 +474,7 @@ export class ApiClient {
   ): Promise<ApiResponse<TeacherAvailability>> {
     const res = await request<TeacherAvailability>('/availability', {
       method: 'POST',
-      body: JSON.stringify({ teacherId: teacher.id, subjectCourseId, scheduleSlotId })
+      body: JSON.stringify({ teacherId: teacher.id, subjectCourseId, scheduleSlotId }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -428,10 +482,13 @@ export class ApiClient {
     return res;
   }
 
-  public static async deleteTeacherAvailability(id: string, teacher: User): Promise<ApiResponse<boolean>> {
+  public static async deleteTeacherAvailability(
+    id: string,
+    teacher: User
+  ): Promise<ApiResponse<boolean>> {
     const res = await request<boolean>(`/availability/${id}`, {
       method: 'DELETE',
-      body: JSON.stringify({ teacherId: teacher.id })
+      body: JSON.stringify({ teacherId: teacher.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -446,11 +503,24 @@ export class ApiClient {
   ): Promise<ApiResponse<TeacherAvailability[]>> {
     const res = await request<TeacherAvailability[]>('/availability/batch', {
       method: 'POST',
-      body: JSON.stringify({ teacherId: teacher.id, subjectCourseId, scheduleSlotIds })
+      body: JSON.stringify({ teacherId: teacher.id, subjectCourseId, scheduleSlotIds }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
     }
+    return res;
+  }
+
+  public static async setTeacherAvailabilityCustomBatch(
+    teacher: User,
+    subjectCourseId: string,
+    customSlots: Array<{ startTime: string; finishTime: string }>
+  ): Promise<ApiResponse<TeacherAvailability[]>> {
+    const res = await request<TeacherAvailability[]>('/availability/batch', {
+      method: 'POST',
+      body: JSON.stringify({ teacherId: teacher.id, subjectCourseId, customSlots }),
+    });
+    if (res.success) ApiClient.notifyListeners();
     return res;
   }
 
@@ -466,7 +536,7 @@ export class ApiClient {
   ): Promise<ApiResponse<SubjectCourse[]>> {
     const res = await request<SubjectCourse[]>(`/teachers/${teacherId}/subjects`, {
       method: 'PUT',
-      body: JSON.stringify({ actorId: actor.id, subjectIds })
+      body: JSON.stringify({ actorId: actor.id, subjectIds }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -481,7 +551,7 @@ export class ApiClient {
   ): Promise<ApiResponse<User>> {
     const res = await request<User>(`/teachers/${teacherId}`, {
       method: 'PUT',
-      body: JSON.stringify({ adminId: admin.id, ...dto })
+      body: JSON.stringify({ adminId: admin.id, ...dto }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -496,12 +566,20 @@ export class ApiClient {
 
   public static async updateUserProfile(
     userId: string,
-    data: { photoUrl?: string | null; alias?: string },
+    data: {
+      photoUrl?: string | null;
+      alias?: string;
+      fullName?: string;
+      email?: string;
+      account?: string;
+      careerId?: string;
+      semester?: number;
+    },
     actor: User
   ): Promise<ApiResponse<User>> {
     const res = await request<User>(`/users/${userId}/profile`, {
       method: 'PUT',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
     });
     if (res.success && res.data) {
       db.updateUserProfile(userId, res.data);
@@ -519,10 +597,13 @@ export class ApiClient {
     return res;
   }
 
-  public static async toggleUserActive(userId: string, adminUser: User): Promise<ApiResponse<User>> {
+  public static async toggleUserActive(
+    userId: string,
+    adminUser: User
+  ): Promise<ApiResponse<User>> {
     const res = await request<User>(`/users/${userId}/toggle`, {
       method: 'PATCH',
-      body: JSON.stringify({ adminId: adminUser.id })
+      body: JSON.stringify({ adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -533,7 +614,7 @@ export class ApiClient {
   public static async deleteUser(userId: string, adminUser: User): Promise<ApiResponse<User>> {
     const res = await request<User>(`/users/${userId}`, {
       method: 'DELETE',
-      body: JSON.stringify({ adminId: adminUser.id })
+      body: JSON.stringify({ adminId: adminUser.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -548,7 +629,7 @@ export class ApiClient {
 
   public static async markNotificationRead(id: string): Promise<ApiResponse<void>> {
     const res = await request<void>(`/notifications/${id}/read`, {
-      method: 'PATCH'
+      method: 'PATCH',
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -558,7 +639,7 @@ export class ApiClient {
 
   public static async markAllNotificationsRead(userId: string): Promise<ApiResponse<void>> {
     const res = await request<void>(`/notifications/read-all/${userId}`, {
-      method: 'POST'
+      method: 'POST',
     });
     if (res.success) {
       ApiClient.notifyListeners();
@@ -576,10 +657,13 @@ export class ApiClient {
     return request<InstitutionInfo>('/institution');
   }
 
-  public static async updateInstitution(info: Partial<InstitutionInfo>, user: User): Promise<ApiResponse<InstitutionInfo>> {
+  public static async updateInstitution(
+    info: Partial<InstitutionInfo>,
+    user: User
+  ): Promise<ApiResponse<InstitutionInfo>> {
     const res = await request<InstitutionInfo>('/institution', {
       method: 'PUT',
-      body: JSON.stringify({ ...info, adminId: user.id })
+      body: JSON.stringify({ ...info, adminId: user.id }),
     });
     if (res.success) {
       ApiClient.notifyListeners();

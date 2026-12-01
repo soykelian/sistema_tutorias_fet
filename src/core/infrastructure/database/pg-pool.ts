@@ -38,7 +38,7 @@ export function getPgConfig(): PgConfig {
     }
     return {
       connectionString: parsedUrl.toString(),
-      ssl: isLocal ? undefined : { rejectUnauthorized: true }
+      ssl: isLocal ? undefined : { rejectUnauthorized: true },
     };
   }
 
@@ -53,7 +53,7 @@ export function getPgConfig(): PgConfig {
     password,
     host,
     port,
-    database
+    database,
   };
 }
 
@@ -77,7 +77,9 @@ export async function ensureDatabaseExists(): Promise<void> {
     }
     // Error 3D000 means database does not exist
     if (err.code === '3D000') {
-      console.log(`[PostgreSQL] La base de datos "${targetDb}" no existe. Creándola automáticamente...`);
+      console.log(
+        `[PostgreSQL] La base de datos "${targetDb}" no existe. Creándola automáticamente...`
+      );
       // Connect to default 'postgres' database to create the target database
       const adminConfig = { ...config, database: 'postgres', connectionString: undefined };
       const adminClient = new Client(adminConfig);

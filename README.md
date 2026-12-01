@@ -1,6 +1,6 @@
 # Tutorías FET - Fundación Escuela Tecnológica (FET) 2026
 
-[![Estado de Pruebas](https://img.shields.io/badge/Pruebas-21%2F21%20PASADAS-brightgreen)](./docs/analisis_sistema_lanzamiento.md)
+[![Estado de Pruebas](https://img.shields.io/badge/Pruebas-24%2F24%20PASADAS-brightgreen)](./docs/analisis_sistema_lanzamiento.md)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19.0-61dafb)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-8.23-336791)](https://www.postgresql.org/)
@@ -20,7 +20,7 @@ Sistema Web de Gestión Integral de Tutorías Académicas para la **Fundación E
   - Sincronización del **pénsum oficial FET de 365 asignaturas** en las 5 carreras de la institución.
   - Validación automatizada para evitar colisiones de horarios en docentes y choques de aulas físicas/virtuales.
   - Control de capacidad máxima de aulas y registro de asistencia en tiempo real por parte del tutor.
-- **Seguridad Institucional**: Cifrado de contraseñas con `bcryptjs` (10 rondas), tokens `JWT` de 12h, protección contra fuerza bruta con `express-rate-limit` y cambio de clave obligatorio para nuevos docentes.
+- **Seguridad Institucional**: Cifrado de contraseñas con `bcryptjs` (12 rondas), tokens `JWT` de 2h, protección contra fuerza bruta con `express-rate-limit` y cambio de clave obligatorio para nuevos docentes.
 - **Métricas e Informes Visuales**: Dashboard analítico interactivo con gráficos dinámicos de distribución de materias, rendimiento y bitácora de auditoría inmutable.
 
 ---
@@ -86,7 +86,7 @@ Crea un archivo `.env` en la raíz del proyecto basado en el siguiente formato:
 
 ```ini
 # Servidor HTTP
-PORT=3000
+PORT=3001
 
 # Base de Datos PostgreSQL
 PGHOST=localhost
@@ -95,8 +95,8 @@ PGUSER=postgres
 PGPASSWORD=tu_contrasena_postgres
 PGDATABASE=gt_db
 
-# Clave Secreta para Firmar Tokens JWT
-JWT_SECRET=desarrollo_jwt_secret_fet_2026_muy_seguro_12345
+# Clave Secreta para Firmar Tokens JWT (genera una propia; no reutilices esta muestra)
+JWT_SECRET=REEMPLAZA_POR_UN_SECRETO_ALEATORIO_DE_32_CARACTERES_O_MAS
 
 # Configuración de Correo SMTP (Opcional en desarrollo)
 SMTP_HOST=smtp.gmail.com
@@ -105,13 +105,22 @@ SMTP_USER=notificaciones@fet.edu.co
 SMTP_PASS=tu_password_smtp
 ```
 
+En producción, configura `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL` y una
+`BOOTSTRAP_ADMIN_PASSWORD` aleatoria de al menos 20 caracteres al iniciar por primera vez
+una base vacía. El arranque crea únicamente esa cuenta administrativa y no carga usuarios
+ni tutorías de demostración. Después de la primera inicialización, retira la contraseña de
+aprovisionamiento del entorno y guárdala en el gestor de secretos de despliegue.
+El servidor no confía por defecto en `X-Forwarded-For`; configura `TRUST_PROXY_HOPS` solo si
+hay un proxy inverso confiable delante de la aplicación.
+
 ### 3. Iniciar el Servidor de Desarrollo
 
 ```bash
 npm run dev
 ```
 
-La aplicación estará disponible en `http://localhost:3000`. La base de datos PostgreSQL creará automáticamente las tablas y cargará el pénsum oficial de 365 asignaturas de la FET al arrancar.
+La aplicación estará disponible en `http://localhost:3001`. La base de datos PostgreSQL creará automáticamente las tablas y cargará el pénsum oficial de 365 asignaturas de la FET al arrancar.
+El alta pública de estudiantes no requiere verificación por correo ni aprobación administrativa: las cuentas quedan activas y pueden iniciar sesión al registrarse. Un administrador puede desactivar una cuenta posteriormente. La configuración SMTP es opcional en desarrollo y se usa para otras funciones de correo; el servidor de desarrollo escucha únicamente en `127.0.0.1`.
 
 ---
 
@@ -148,7 +157,7 @@ server.ts: /api/auth/register-teacher exige requireAuth y requireRole(ADMIN)
 AuthView.tsx: el formulario público ya no permite registrar docentes
 AuthView.tsx: ya no expone la contraseña por defecto admin/password123
 
-Resultado: 21/21 Pruebas pasadas exitosamente (1.6s)
+Resultado: 24/24 Pruebas pasadas exitosamente.
 ```
 
 ---

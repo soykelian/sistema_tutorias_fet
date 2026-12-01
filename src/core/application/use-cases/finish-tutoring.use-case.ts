@@ -6,7 +6,10 @@ import { Tutoring, TutoringStatus, User, UserRole } from '../../types';
 export class FinishTutoringUseCase {
   public static execute(tutoringId: string, teacher: User, teacherComment?: string): Tutoring {
     if (teacher.role !== UserRole.TEACHER) {
-      throw new BusinessRuleException('Solo los docentes pueden finalizar una tutoría.', 'UNAUTHORIZED_ROLE');
+      throw new BusinessRuleException(
+        'Solo los docentes pueden finalizar una tutoría.',
+        'UNAUTHORIZED_ROLE'
+      );
     }
 
     const tutoring = db.tutorings.find((t) => t.id === tutoringId);
@@ -15,14 +18,18 @@ export class FinishTutoringUseCase {
     }
 
     if (tutoring.teacherId !== teacher.id) {
-      throw new BusinessRuleException('Solo el docente titular asignado puede finalizar esta sesión.', 'FORBIDDEN');
+      throw new BusinessRuleException(
+        'Solo el docente titular asignado puede finalizar esta sesión.',
+        'FORBIDDEN'
+      );
     }
 
     // Debe transitar desde IN_PROGRESS (0) a COMPLETED (2)
     TutoringStateMachineService.ensureValidTransition(tutoring.status, TutoringStatus.COMPLETED);
 
     const now = new Date();
-    const formattedFinishTime = now.toLocaleDateString('es-ES') + ' ' + now.toLocaleTimeString('es-ES');
+    const formattedFinishTime =
+      now.toLocaleDateString('es-ES') + ' ' + now.toLocaleTimeString('es-ES');
 
     tutoring.status = TutoringStatus.COMPLETED;
     tutoring.finishTime = formattedFinishTime;

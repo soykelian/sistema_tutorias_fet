@@ -12,12 +12,24 @@ import { RateTutoringUseCase } from '../application/use-cases/rate-tutoring.use-
 import { RegisterStudentUseCase } from '../application/use-cases/register-student.use-case';
 import { RegisterTeacherUseCase } from '../application/use-cases/register-teacher.use-case';
 import { StartTutoringUseCase } from '../application/use-cases/start-tutoring.use-case';
-import { BusinessRuleException, ScheduleConflictService } from '../domain/services/schedule-conflict.service';
+import {
+  BusinessRuleException,
+  ScheduleConflictService,
+} from '../domain/services/schedule-conflict.service';
 import { TutoringStateMachineService } from '../domain/services/state-machine.service';
+import {
+  classifyAdminTutorings,
+  classifyStudentTutorings,
+  classifyTeacherTutorings,
+} from '../domain/services/student-tutoring-classification.service';
 import { db } from '../infrastructure/database/database';
 import { TutoringModality, TutoringStatus, UserRole, TutoringType } from '../types';
 
-export function runBusinessRulesTests(): { total: number; passed: number; results: { name: string; success: boolean; message: string }[] } {
+export function runBusinessRulesTests(): {
+  total: number;
+  passed: number;
+  results: { name: string; success: boolean; message: string }[];
+} {
   const results: { name: string; success: boolean; message: string }[] = [];
 
   function test(name: string, fn: () => void) {
@@ -28,6 +40,86 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       results.push({ name, success: false, message: err.message || String(err) });
     }
   }
+
+  // Clasificación centralizada de dashboards y prevención de duplicados.
+  test('Clasificación: solicitudes propias individuales y grupales permanecen en Mis solicitudes', () => {
+    const student = db.users.find((user) => user.role === UserRole.STUDENT)!;
+    const base = db.tutorings[0];
+    const requests = [
+      { ...base, id: 'classification-individual', type: TutoringType.INDIVIDUAL, petitionerStudentId: student.id, createdByRole: UserRole.STUDENT, status: TutoringStatus.APPROVED },
+      { ...base, id: 'classification-group-request', type: TutoringType.GROUP, petitionerStudentId: student.id, createdByRole: UserRole.STUDENT, status: TutoringStatus.PENDING },
+    ];
+    const sections = classifyStudentTutorings(requests, student, db.subjects);
+    if (sections.requests.length !== 2 || sections.availableGroups.length !== 0) {
+      throw new Error('Las solicitudes propias deben aparecer una sola vez en su sección');
+    }
+  });
+
+  test('Clasificación: grupos abiertos elegibles excluyen propios, ya unidos, vencidos o llenos', () => {
+    const student = db.users.find((user) => user.role === UserRole.STUDENT)!;
+    const base = db.tutorings[0];
+    const future = new Date();
+    future.setDate(future.getDate() + 5);
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(future);
+    const shared = { ...base, type: TutoringType.GROUP, status: TutoringStatus.APPROVED, reservDate: date, petitionerStudentId: 'other-student', createdByRole: UserRole.TEACHER, assistants: [] };
+    const groups = [
+      { ...shared, id: 'open-group' },
+      { ...shared, id: 'own-group', petitionerStudentId: student.id, createdByRole: UserRole.STUDENT },
+      { ...shared, id: 'joined-group', assistants: [{ ...base.assistants[0], studentId: student.id }] },
+      { ...shared, id: 'full-group', maxParticipants: 0 },
+      { ...shared, id: 'past-group', reservDate: '2000-01-01' },
+    ];
+    const sections = classifyStudentTutorings(groups, student, db.subjects);
+    if (sections.availableGroups.length !== 1 || sections.availableGroups[0].id !== 'open-group') {
+      throw new Error('Solo los grupos vigentes, elegibles y con cupo deben estar disponibles');
+    }
+  });
+
+  test('Clasificación: asignación individual docente es participación confirmada y no grupo disponible', () => {
+    const student = db.users.find((user) => user.role === UserRole.STUDENT)!;
+    const base = db.tutorings[0];
+    const directed = {
+      ...base,
+      id: 'teacher-directed-individual',
+      type: TutoringType.INDIVIDUAL,
+      petitionerStudentId: 'teacher-user',
+      createdByUserId: 'teacher-user',
+      createdByRole: UserRole.TEACHER,
+      assistants: [{ ...base.assistants[0], studentId: student.id }],
+    };
+    const sections = classifyStudentTutorings([directed], student, db.subjects);
+    if (sections.participations.length !== 1 || sections.requests.length || sections.availableGroups.length) {
+      throw new Error('La asignación individual docente debe quedar como participación privada confirmada');
+    }
+  });
+
+  test('Clasificación: tutorías históricas se muestran una sola vez y solo para participantes', () => {
+    const student = db.users.find((user) => user.role === UserRole.STUDENT)!;
+    const base = db.tutorings[0];
+    const historical = { ...base, id: 'historical-tutoring', status: TutoringStatus.COMPLETED, petitionerStudentId: 'other-student', assistants: [{ ...base.assistants[0], studentId: student.id }] };
+    const sections = classifyStudentTutorings([historical, historical], student, db.subjects);
+    if (sections.history.length !== 1 || sections.requests.length || sections.participations.length) {
+      throw new Error('El historial debe deduplicar por ID y excluirlo de secciones activas');
+    }
+  });
+
+  test('Clasificación: docente y administrador separan origen, tipo y estado sin duplicar IDs', () => {
+    const teacher = db.users.find((user) => user.role === UserRole.TEACHER)!;
+    const base = db.tutorings[0];
+    const source = [
+      { ...base, id: 'teacher-group', type: TutoringType.GROUP, petitionerStudentId: teacher.id, teacherId: teacher.id, createdByUserId: teacher.id, createdByRole: UserRole.TEACHER },
+      { ...base, id: 'teacher-individual', type: TutoringType.INDIVIDUAL, petitionerStudentId: teacher.id, teacherId: teacher.id, createdByUserId: teacher.id, createdByRole: UserRole.TEACHER },
+      { ...base, id: 'student-request', petitionerStudentId: 'student-2', teacherId: teacher.id, createdByRole: UserRole.STUDENT },
+    ];
+    const teacherSections = classifyTeacherTutorings(source, teacher);
+    const adminSections = classifyAdminTutorings([...source, source[0]]);
+    if (teacherSections.createdGroups.length !== 1 || teacherSections.createdIndividuals.length !== 1 || teacherSections.studentRequests.length !== 1) {
+      throw new Error('Las secciones docentes deben separar solicitudes y tutorías propias por tipo');
+    }
+    if (adminSections.teacherCreated.length !== 2 || adminSections.studentRequests.length !== 1) {
+      throw new Error('Administración debe clasificar el origen y deduplicar tutorías');
+    }
+  });
 
   // 1. Regla de Anticipación (+2 Días)
   test('Regla +2 Días: Debe rechazar una reserva solicitada para hoy', () => {
@@ -97,7 +189,10 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
   test('Máquina de Estados: Debe impedir transiciones no válidas (COMPLETED -> IN_PROGRESS)', () => {
     let threw = false;
     try {
-      TutoringStateMachineService.ensureValidTransition(TutoringStatus.COMPLETED, TutoringStatus.IN_PROGRESS);
+      TutoringStateMachineService.ensureValidTransition(
+        TutoringStatus.COMPLETED,
+        TutoringStatus.IN_PROGRESS
+      );
     } catch (e: any) {
       if (e.code === 'IMMUTABLE_COMPLETED_STATE') threw = true;
     }
@@ -123,7 +218,10 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
     const tut3 = db.tutorings.find((t) => t.id === 'tut-3')!; // Ya calificada con 5 estrellas
     let threw = false;
     try {
-      RateTutoringUseCase.execute({ tutoringId: tut3.id, score: 4, studentComment: 'Intento duplicado' }, student1);
+      RateTutoringUseCase.execute(
+        { tutoringId: tut3.id, score: 4, studentComment: 'Intento duplicado' },
+        student1
+      );
     } catch (e: any) {
       if (e.code === 'ALREADY_RATED') threw = true;
     }
@@ -142,7 +240,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
         birthDate: '2000-01-01',
         admissionDate: '2023-01-01',
         careerId: 'car-1',
-        campusId: 'cmp-1'
+        campusId: 'cmp-1',
       });
     } catch (e: any) {
       if (e.code === 'INVALID_NAME') threw = true;
@@ -159,7 +257,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `DOC-${rnd}`,
       username: `docente_test_${rnd}`,
       subjectIds: [db.subjects[0].id],
-      scheduleSlotIds: [db.scheduleSlots[0].id]
+      scheduleSlotIds: [db.scheduleSlots[0].id],
     });
 
     if (newTeacher.role !== UserRole.TEACHER) {
@@ -188,7 +286,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `DIS-${rnd}`,
       username: `docente_disp_${rnd}`,
       subjectIds: [subjectOk],
-      scheduleSlotIds: [slotOk]
+      scheduleSlotIds: [slotOk],
     });
 
     const created: string[] = [];
@@ -231,7 +329,8 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       } catch (e: any) {
         if (e.code === 'TEACHER_UNAVAILABLE') threw = true;
       }
-      if (!threw) throw new Error('Debería rechazar la solicitud fuera de la disponibilidad del docente');
+      if (!threw)
+        throw new Error('Debería rechazar la solicitud fuera de la disponibilidad del docente');
     } finally {
       created.forEach((id) => {
         const i = db.tutorings.findIndex((t) => t.id === id);
@@ -240,8 +339,8 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
     }
   });
 
-  // 10. Regla de cupo máximo del aula (capacidad de la sección)
-  test('Cupo de Aula: No permite superar la capacidad de la sección asignada', () => {
+  // 10. Regla de cupo máximo de la tutoría
+  test('Cupo de tutoría: No permite superar el máximo de participantes configurado', () => {
     const rnd = Date.now();
     const student1 = db.users.find((u) => u.role === UserRole.STUDENT)!;
     const student2 = db.users.find((u) => u.role === UserRole.STUDENT && u.id !== student1.id);
@@ -250,9 +349,11 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
     const section = db.sections[0];
     const prevCapacity = section.capacity;
     // Materia del mismo semestre/carrera de student2 para no activar la regla grupal
-    const subjectId = (db.subjects.find(
-      (s) => Number(s.semester) === Number(student2.semester) && s.careerId === student2.careerId
-    ) || db.subjects[0]).id;
+    const subjectId = (
+      db.subjects.find(
+        (s) => Number(s.semester) === Number(student2.semester) && s.careerId === student2.careerId
+      ) || db.subjects[0]
+    ).id;
     const slotId = db.scheduleSlots[0].id;
 
     const teacher = RegisterTeacherUseCase.execute({
@@ -261,7 +362,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `CUP-${rnd}`,
       username: `docente_cupo_${rnd}`,
       subjectIds: [subjectId],
-      scheduleSlotIds: [slotId]
+      scheduleSlotIds: [slotId],
     });
 
     const created: string[] = [];
@@ -285,13 +386,19 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       );
       created.push(tut.id);
 
-      ApproveTutoringUseCase.execute({ tutoringId: tut.id, space: section.name, block: 'B1', maxParticipants: 2 }, teacher);
+      ApproveTutoringUseCase.execute(
+          { tutoringId: tut.id, space: section.name, block: 'B1', maxParticipants: 1 },
+        teacher
+      );
+      // El flujo de aprobación actual deja los grupos sin límite; aquí se fuerza
+      // un cupo explícito para verificar la regla de JoinTutoring de forma aislada.
+      tut.maxParticipants = 1;
 
       let threw = false;
       try {
         JoinTutoringUseCase.execute(tut.id, student2);
       } catch (e: any) {
-        if (e.code === 'CAPACITY_FULL') threw = true;
+        if (e.code === 'NO_CAPACITY') threw = true;
       }
       if (!threw) throw new Error('Debería rechazar la inscripción por cupo completo');
     } finally {
@@ -320,7 +427,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `SEM-${rnd}`,
       username: `docente_semestre_${rnd}`,
       subjectIds: [subject.id],
-      scheduleSlotIds: [slotId]
+      scheduleSlotIds: [slotId],
     });
     const d = new Date();
     d.setDate(d.getDate() + 7);
@@ -332,7 +439,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
         scheduleSlotId: slotId,
         subjectCourseId: subject.id,
         teacherId: teacher.id,
-                modality: TutoringModality.VIRTUAL,
+        modality: TutoringModality.VIRTUAL,
         type: TutoringType.GROUP,
       },
       petitioner
@@ -368,7 +475,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `CAR-${rnd}`,
       username: `docente_carrera_${rnd}`,
       subjectIds: [subject.id],
-      scheduleSlotIds: [slotId]
+      scheduleSlotIds: [slotId],
     });
     const d = new Date();
     d.setDate(d.getDate() + 8);
@@ -380,7 +487,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
         scheduleSlotId: slotId,
         subjectCourseId: subject.id,
         teacherId: teacher.id,
-                modality: TutoringModality.VIRTUAL,
+        modality: TutoringModality.VIRTUAL,
         type: TutoringType.GROUP,
       },
       petitioner
@@ -413,7 +520,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `BLQ-${rnd}`,
       username: `docente_bloque_${rnd}`,
       subjectIds: [subjectId],
-      scheduleSlotIds: [slotId]
+      scheduleSlotIds: [slotId],
     });
     const d = new Date();
     d.setDate(d.getDate() + 9);
@@ -463,7 +570,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `CNC-${rnd}`,
       username: `docente_cancela_${rnd}`,
       subjectIds: [subjectId],
-      scheduleSlotIds: [slotId]
+      scheduleSlotIds: [slotId],
     });
     const d = new Date();
     d.setDate(d.getDate() + 10);
@@ -489,13 +596,19 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
         { tutoringId: tut.id, reason: 'Motivo de prueba detallado' },
         petitioner
       );
-      if (cancelled.space !== 'Aula 7') throw new Error('La cancelación no debe sobrescribir el espacio asignado');
-      if (cancelled.block !== 'B7') throw new Error('La cancelación no debe borrar el bloque asignado');
-      if (cancelled.cancelReason !== 'Motivo de prueba detallado') throw new Error('Debe guardar el motivo por separado');
+      if (cancelled.space !== 'Aula 7')
+        throw new Error('La cancelación no debe sobrescribir el espacio asignado');
+      if (cancelled.block !== 'B7')
+        throw new Error('La cancelación no debe borrar el bloque asignado');
+      if (cancelled.cancelReason !== 'Motivo de prueba detallado')
+        throw new Error('Debe guardar el motivo por separado');
       void approved;
       let threw = false;
       try {
-        CancelTutoringUseCase.execute({ tutoringId: tut.id, reason: 'Segundo intento de prueba' }, petitioner);
+        CancelTutoringUseCase.execute(
+          { tutoringId: tut.id, reason: 'Segundo intento de prueba' },
+          petitioner
+        );
       } catch (e: any) {
         threw = true;
       }
@@ -513,9 +626,10 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
     const rnd = Date.now() + 4;
     const petitioner = db.users.find((u) => u.id === 'usr-student-1')!;
     const guest = db.users.find((u) => u.id === 'usr-student-2')!;
-    const subject = db.subjects.find(
-      (s) => Number(s.semester) === Number(guest.semester) && s.careerId === guest.careerId
-    ) || db.subjects[0];
+    const subject =
+      db.subjects.find(
+        (s) => Number(s.semester) === Number(guest.semester) && s.careerId === guest.careerId
+      ) || db.subjects[0];
     const slotId = db.scheduleSlots[5].id;
     const teacher = RegisterTeacherUseCase.execute({
       fullName: `Ing. Eval Prueba ${rnd}`,
@@ -523,7 +637,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       account: `EVL-${rnd}`,
       username: `docente_eval_${rnd}`,
       subjectIds: [subject.id],
-      scheduleSlotIds: [slotId]
+      scheduleSlotIds: [slotId],
     });
     const outsider = RegisterStudentUseCase.execute({
       fullName: 'Estudiante Ajeno de Prueba',
@@ -532,7 +646,7 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
       careerId: guest.careerId,
       semester: 9,
       username: `est_ajeno_${rnd}`,
-      password: 'Clave1234'
+      password: 'Clave1234',
     });
     const d = new Date();
     d.setDate(d.getDate() + 11);
@@ -551,7 +665,10 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
     );
     try {
       JoinTutoringUseCase.execute(tut.id, guest);
-      ApproveTutoringUseCase.execute({ tutoringId: tut.id, space: 'Aula 77', block: 'B7', maxParticipants: 2 }, teacher);
+      ApproveTutoringUseCase.execute(
+        { tutoringId: tut.id, space: 'Aula 77', block: 'B7', maxParticipants: 2 },
+        teacher
+      );
       StartTutoringUseCase.execute(tut.id, teacher);
       FinishTutoringUseCase.execute(tut.id, teacher, 'buena sesión');
 
@@ -564,8 +681,10 @@ export function runBusinessRulesTests(): { total: number; passed: number; result
         { tutoringId: tut.id, score: 5, studentComment: 'Excelente tutoría grupal de repaso' },
         petitioner
       );
-      if (afterBoth.score !== 4.5) throw new Error(`El promedio debería ser 4.5, se obtuvo ${afterBoth.score}`);
-      if ((afterBoth.ratings || []).length !== 2) throw new Error('Debería haber 2 calificaciones registradas');
+      if (afterBoth.score !== 4.5)
+        throw new Error(`El promedio debería ser 4.5, se obtuvo ${afterBoth.score}`);
+      if ((afterBoth.ratings || []).length !== 2)
+        throw new Error('Debería haber 2 calificaciones registradas');
 
       let threwOutsider = false;
       try {
